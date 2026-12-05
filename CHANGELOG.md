@@ -45,6 +45,7 @@ All notable changes to this project will be documented in this file. The format 
   - An admin can't remove their own admin right; another admin can. Before, the only admin could leave the installation without one.
   - Changing your own password needs the current one, an admin's too. Before, an admin's open session was enough to change the admin's password.
   - The sign-in page shows only its own messages. Before, a link could put any text in its error box.
+  - The local deployment (Cake, Web Deploy) keeps the `Logs` folder at the root of the site on the server. Before, every deployment deleted the server's log files.
 
 ## v0.7.3 — 2026‑11‑26
 

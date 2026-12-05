@@ -333,7 +333,9 @@ Task("Deploy")
         $"-skip:objectName=dirPath,absolutePath=DataProtection-Keys " +
         // The default place of the SQLite database (data/logmyday.db) must survive the sync.
         $"-skip:objectName=dirPath,absolutePath=\\\\data$ " +
-        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\";
+        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\ " +
+        // The server's Serilog files (the Logs folder at the app root, <site>\Logs) must survive the sync.
+        $"-skip:objectName=dirPath,absolutePath=^[^\\\\]+\\\\Logs$";
     
     try
     {
@@ -404,7 +406,9 @@ Task("FastDeploy")
         $"-skip:objectName=dirPath,absolutePath=DataProtection-Keys " +
         // The default place of the SQLite database (data/logmyday.db) must survive the sync.
         $"-skip:objectName=dirPath,absolutePath=\\\\data$ " +
-        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\";
+        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\ " +
+        // The server's Serilog files (the Logs folder at the app root, <site>\Logs) must survive the sync.
+        $"-skip:objectName=dirPath,absolutePath=^[^\\\\]+\\\\Logs$";
     
     try
     {
@@ -462,7 +466,9 @@ Task("DeployUnsafe")
         $"-skip:objectName=dirPath,absolutePath=DataProtection-Keys " +
         // The default place of the SQLite database (data/logmyday.db) must survive the sync.
         $"-skip:objectName=dirPath,absolutePath=\\\\data$ " +
-        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\";
+        $"-skip:objectName=filePath,absolutePath=\\\\data\\\\ " +
+        // The server's Serilog files (the Logs folder at the app root, <site>\Logs) must survive the sync.
+        $"-skip:objectName=dirPath,absolutePath=^[^\\\\]+\\\\Logs$";
     
     try
     {
