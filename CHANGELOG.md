@@ -41,6 +41,7 @@ All notable changes to this project will be documented in this file. The format 
   - A new installation starts on an empty SQLite file. Before, the oldest migrations failed on SQLite, so only databases created by older versions worked.
   - A page opened over plain HTTP, where the app has no HTTPS address to redirect to, answers 400 with a page saying that LogMyDay needs HTTPS and what a reverse proxy has to send. Before, the sign-in page answered 500 with an empty page.
   - The Docker image builds. The `Dockerfile` copied the sources into the wrong folder and left out the MCP project, so `docker compose up --build` failed.
+  - Docker: the container's health check works. It called curl, which the image doesn't have, so the container always showed as unhealthy. Now bash asks `/health` over `/dev/tcp`, with no extra package.
   - A deleted user's web sign-in ends with their next request. Before, their cookie stayed valid for up to 30 days, and their next request created a new, empty database for them.
   - A changed or reset password ends the web sign-ins made with the old one; before, they went on for up to 30 days, and longer while they were used. Changing your own password on the Profile page keeps the browser you do it in signed in. Sign-ins from before this version end once.
   - A changed admin right applies from the next request. Before, a web sign-in kept the right it began with.

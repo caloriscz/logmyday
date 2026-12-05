@@ -69,8 +69,9 @@ EXPOSE 9099
 ENV ASPNETCORE_ENVIRONMENT=Docker
 ENV ASPNETCORE_URLS=http://+:9099
 
-# Health check endpoint
+# Health check endpoint. The image has no curl or wget: bash asks /health over /dev/tcp, with the
+# host name localhost (keep it in ALLOWED_HOSTS), and passes only on a 200 status line.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:9099/health || exit 1
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9099 && printf 'GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
 
 ENTRYPOINT ["dotnet", "LogMyDay.App.dll"]

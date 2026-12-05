@@ -36,9 +36,11 @@ Copy-Item secrets\admin_password.txt.example secrets\admin_password.txt
 docker compose up --build -d
 
 # 4. Check container health
-Docker ps
+docker ps
 docker inspect --format='{{json .State.Health}}' logmyday-app
 ```
+
+`docker ps` shows the container as `healthy` once `/health` answers 200. The check runs every 30 seconds after a start period of 60 seconds, and three failures in a row make the container `unhealthy`.
 
 The first start creates an administrator with the email in `ADMIN_EMAIL` and the password from `secrets/admin_password.txt` (at least 10 characters); see [First admin](#first-admin).
 
