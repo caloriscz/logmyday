@@ -198,6 +198,43 @@ public class ActivityServiceTests
         await Assert.ThrowsAsync<KeyNotFoundException>(() => service.GetPeriodSum(foreignTag.Id, DateTime.Now, Guid.NewGuid()));
     }
 
+    // "Save & next day" opens the day's activity of a tag without multiple values for editing: the
+    // earliest of the period, the one a number accumulates on.
+    [Fact]
+    public async Task FindActivityInPeriod_GivesThePeriodsEarliestActivity()
+    {
+        var (service, context) = CreateService(nameof(FindActivityInPeriod_GivesThePeriodsEarliestActivity));
+        var userId = Guid.NewGuid();
+        var tag = new Tag { TagName = "Mood", InputTypeId = 2, IsRequired = false, IsRepeatable = false, TimeGranularity = TimeGranularity.Daily, UserId = userId };
+        context.Tags.Add(tag);
+        await context.SaveChangesAsync();
+        var day = new DateTime(2026, 12, 5);
+        var evening = new Activity { TagId = tag.Id, UserId = userId, DateStarted = day.AddHours(18), Description = "calm" };
+        var morning = new Activity { TagId = tag.Id, UserId = userId, DateStarted = day.AddHours(8), Description = "tired" };
+        context.Activities.AddRange(evening, morning);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(morning.Id, await service.FindActivityInPeriod(tag.Id, day.AddHours(12), userId));
+        Assert.Equal(evening.Id, await service.FindActivityInPeriod(tag.Id, day, userId, excludeActivityId: morning.Id));
+        Assert.Null(await service.FindActivityInPeriod(tag.Id, day.AddDays(1), userId));
+        Assert.Null(await service.FindActivityInPeriod(tag.Id, day, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task FindActivityInPeriod_ForAnExactTag_GivesNone()
+    {
+        var (service, context) = CreateService(nameof(FindActivityInPeriod_ForAnExactTag_GivesNone));
+        var userId = Guid.NewGuid();
+        var tag = new Tag { TagName = "Walk", InputTypeId = 2, IsRequired = false, IsRepeatable = false, TimeGranularity = TimeGranularity.Exact, UserId = userId };
+        context.Tags.Add(tag);
+        await context.SaveChangesAsync();
+        var at = new DateTime(2026, 12, 5, 8, 0, 0);
+        context.Activities.Add(new Activity { TagId = tag.Id, UserId = userId, DateStarted = at, Description = "park" });
+        await context.SaveChangesAsync();
+
+        Assert.Null(await service.FindActivityInPeriod(tag.Id, at, userId));
+    }
+
     [Fact]
     public async Task TagDayLock_Upsert_OnAnotherUsersTag_ThrowsNotFound()
     {

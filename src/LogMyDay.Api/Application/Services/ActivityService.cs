@@ -658,6 +658,17 @@ public class ActivityService : IActivityService
         return await _activityRepository.AnyAsync(spec);
     }
 
+    public async Task<int?> FindActivityInPeriod(int tagId, DateTime dateStarted, Guid userId, int? excludeActivityId = null)
+    {
+        var (activities, _) = await GetActivitiesInPeriod(tagId, dateStarted, userId, excludeActivityId);
+
+        return activities
+            .OrderBy(a => a.DateStarted)
+            .ThenBy(a => a.Id)
+            .Select(a => (int?)a.Id)
+            .FirstOrDefault();
+    }
+
     public async Task<PeriodSumResponse> GetPeriodSum(int tagId, DateTime dateStarted, Guid userId, int? excludeActivityId = null)
     {
         var tag = await FindOwnedTag(tagId, userId) ?? throw new KeyNotFoundException("Tag not found");

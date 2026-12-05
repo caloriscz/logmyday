@@ -48,6 +48,10 @@ public interface IActivityService
     Task<List<ActivityResponse>> GetByYear(int year, Guid userId, int? tagId = null);
     Task<List<int>> GetAvailableYears(Guid userId, int? tagId = null);
     Task<bool> HasActivityForTimeGranularity(int tagId, DateTime dateStarted, Guid userId, int? excludeActivityId = null);
+
+    /// <summary>The tag's activity in the period (per its time granularity) containing dateStarted:
+    /// the earliest, the one a number accumulates on. Null for none, and for an Exact tag.</summary>
+    Task<int?> FindActivityInPeriod(int tagId, DateTime dateStarted, Guid userId, int? excludeActivityId = null);
     Task<bool> HasActivityForTagOnDate(int tagId, DateOnly date, Guid userId);
     Task<PeriodSumResponse> GetPeriodSum(int tagId, DateTime dateStarted, Guid userId, int? excludeActivityId = null);
 }
