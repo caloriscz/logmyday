@@ -26,6 +26,7 @@ public class LogMyDayDbContext : DbContext
     public DbSet<TagDayLock> TagDayLocks => Set<TagDayLock>();
     public DbSet<Reminder> Reminders => Set<Reminder>();
     public DbSet<ReminderDay> ReminderDays => Set<ReminderDay>();
+    public DbSet<ReminderFieldDefault> ReminderFieldDefaults => Set<ReminderFieldDefault>();
     public DbSet<ColorScheme> ColorSchemes => Set<ColorScheme>();
     public DbSet<ColorSchemeEntry> ColorSchemeEntries => Set<ColorSchemeEntry>();
     public DbSet<TagRule> TagRules => Set<TagRule>();
@@ -58,6 +59,7 @@ public class LogMyDayDbContext : DbContext
         modelBuilder.Entity<TagDayLock>().ToTable("LogMyDay_TagDayLocks");
         modelBuilder.Entity<Reminder>().ToTable("LogMyDay_Reminders");
         modelBuilder.Entity<ReminderDay>().ToTable("LogMyDay_ReminderDays");
+        modelBuilder.Entity<ReminderFieldDefault>().ToTable("LogMyDay_ReminderFieldDefaults");
         modelBuilder.Entity<ColorScheme>().ToTable("LogMyDay_ColorSchemes");
         modelBuilder.Entity<ColorSchemeEntry>().ToTable("LogMyDay_ColorSchemeEntries");
         modelBuilder.Entity<TagRule>().ToTable("LogMyDay_TagRules");
@@ -205,6 +207,25 @@ public class LogMyDayDbContext : DbContext
 
             entity.HasIndex(d => new { d.UserId, d.Date })
                 .HasDatabaseName("IX_LogMyDay_ReminderDays_UserId_Date");
+        });
+
+        // A new table, so its foreign keys are real: deleting the reminder or the field's tag (a
+        // field removed from its record type, or the record type deleted) deletes the value.
+        modelBuilder.Entity<ReminderFieldDefault>(entity =>
+        {
+            entity.HasOne(d => d.Reminder)
+                .WithMany(r => r.FieldDefaults)
+                .HasForeignKey(d => d.ReminderId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(d => d.FieldTag)
+                .WithMany()
+                .HasForeignKey(d => d.FieldTagId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(d => new { d.ReminderId, d.FieldTagId })
+                .IsUnique()
+                .HasDatabaseName("IX_LogMyDay_ReminderFieldDefaults_ReminderId_FieldTagId");
         });
 
         modelBuilder.Entity<ColorScheme>(entity =>

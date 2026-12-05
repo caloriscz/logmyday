@@ -53,6 +53,7 @@ public static class DataOwnership
         [typeof(Record)] = new(DataOwner.User),
         [typeof(Reminder)] = new(DataOwner.User),
         [typeof(ReminderDay)] = new(DataOwner.User),
+        [typeof(ReminderFieldDefault)] = new(DataOwner.User),
         [typeof(ScanMapping)] = new(DataOwner.User),
         [typeof(Tag)] = new(DataOwner.User),
         [typeof(TagCheck)] = new(DataOwner.User),

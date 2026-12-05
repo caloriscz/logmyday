@@ -148,7 +148,7 @@ public sealed class SingleFileSplitTests : IDisposable
 
         await using var alice = provider.GetRequiredService<IUserScopeFactory>().Create(Alice);
         var data = alice.ServiceProvider.GetRequiredService<LogMyDayDbContext>();
-        Assert.Equal(["Alice's tag", "Alice's total", "Alice's workout"], await data.Tags.Select(t => t.TagName).OrderBy(n => n).ToListAsync());
+        Assert.Equal(["Alice's tag", "Alice's total", "Alice's workout", "Alice's workout: Laps"], await data.Tags.Select(t => t.TagName).OrderBy(n => n).ToListAsync());
         Assert.Equal(1, await data.Activities.CountAsync(a => a.UserId == Alice));
         Assert.Empty(await data.Database.GetPendingMigrationsAsync());
     }
@@ -317,7 +317,8 @@ public sealed class SingleFileSplitTests : IDisposable
             var tag = new Tag { TagName = $"{name}'s tag", UserId = user, Group = group, ColorScheme = scheme };
             var computed = new Tag { TagName = $"{name}'s total", UserId = user, IsComputed = true };
             var recordType = new Tag { TagName = $"{name}'s workout", UserId = user, IsRecordType = true };
-            db.Tags.AddRange(tag, computed, recordType);
+            var recordField = new Tag { TagName = $"{name}'s workout: Laps", UserId = user, RecordType = recordType };
+            db.Tags.AddRange(tag, computed, recordType, recordField);
             if (user == Bob)
             {
                 db.Tags.Add(new Tag { TagName = "Bob's mood", UserId = user, OptionList = list });
@@ -346,7 +347,9 @@ public sealed class SingleFileSplitTests : IDisposable
                 UserId = user,
                 Title = "Reminder",
                 Trigger = trigger,
-                Days = { new ReminderDay { UserId = user, Date = new DateOnly(2026, 11, 20), IsDone = true } }
+                Days = { new ReminderDay { UserId = user, Date = new DateOnly(2026, 11, 20), IsDone = true } },
+                CompletionTag = recordType,
+                FieldDefaults = { new ReminderFieldDefault { UserId = user, FieldTag = recordField, Value = "10" } }
             });
             db.EventLogs.Add(new EventLog { UserId = user, Message = "Something failed", Detail = new EventLogDetail { EventLogId = 0, Description = "Stack trace" } });
             await db.SaveChangesAsync();

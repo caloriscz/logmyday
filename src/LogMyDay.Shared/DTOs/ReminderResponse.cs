@@ -27,6 +27,11 @@ public class ReminderResponse
     public bool CompletionIsRecordType { get; set; }
     public bool AllowUnfilled { get; set; }
 
+    /// <summary>For a reminder on a record type: the values its record form starts with, in field
+    /// order; left out of the JSON when there are none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RecordFieldDefault>? RecordDefaults { get; set; }
+
     /// <summary>The trigger that created this reminder for one day, if any.</summary>
     public int? TriggerId { get; set; }
     public string? TriggerName { get; set; }

@@ -34,6 +34,7 @@ public class ReminderService : IReminderService
         var reminders = await _context.Reminders
             .AsNoTracking()
             .Include(i => i.CompletionTag)
+            .Include(i => i.FieldDefaults).ThenInclude(d => d.FieldTag)
             .Include(i => i.Trigger)
             .Where(i => i.UserId == userId)
             .ToListAsync();
@@ -73,6 +74,8 @@ public class ReminderService : IReminderService
             EnsureLoggable(completionTag);
         }
 
+        var defaults = request.RecordDefaults == null ? [] : await ResolveRecordDefaults(completionTag, request.RecordDefaults);
+
         var item = new Domain.Entities.Reminder
         {
             UserId = userId,
@@ -86,7 +89,8 @@ public class ReminderService : IReminderService
             MonitorToDate = request.MonitorToDate,
             CompletionTagId = request.CompletionTagId,
             AllowUnfilled = request.AllowUnfilled,
-            DateCreated = DateTime.UtcNow
+            DateCreated = DateTime.UtcNow,
+            FieldDefaults = defaults.Select(d => new ReminderFieldDefault { UserId = userId, FieldTagId = d.Field.Id, Value = d.Value }).ToList()
         };
 
         _context.Reminders.Add(item);
@@ -95,10 +99,108 @@ public class ReminderService : IReminderService
         item.CompletionTag = completionTag;
 
         await _eventLogService.Log(userId, EventLogLevel.Info,
-            $"Reminder '{item.Title}' created (auto-log {item.AutoLogMode}, recurrence {item.RecurrenceType}, completionTag {completionTag?.TagName ?? Describe(item.CompletionTagId)}, monitorRange {Describe(item.MonitorFromDate)}..{Describe(item.MonitorToDate)})");
+            $"Reminder '{item.Title}' created (auto-log {item.AutoLogMode}, recurrence {item.RecurrenceType}, completionTag {completionTag?.TagName ?? Describe(item.CompletionTagId)}, monitorRange {Describe(item.MonitorFromDate)}..{Describe(item.MonitorToDate)}{(defaults.Count > 0 ? $", pre-filled {DescribeDefaults(defaults)}" : string.Empty)})");
 
-        return MapItemToResponse(item);
+        var response = MapItemToResponse(item);
+        response.RecordDefaults = completionTag is { IsRecordType: true } && defaults.Count > 0
+            ? defaults.Select(d => ToDefault(completionTag, d.Field, d.Value)).ToList()
+            : null;
+
+        return response;
     }
+
+    // A reminder on a record type may pre-fill some of its fields. Each value is checked as a value
+    // of its field and stored as one; empty values are left out.
+    private async Task<List<(Domain.Entities.Tag Field, string Value)>> ResolveRecordDefaults(Domain.Entities.Tag? completionTag, List<RecordFieldDefault> requested)
+    {
+        var given = requested.Where(d => !string.IsNullOrWhiteSpace(d.Value)).ToList();
+        if (given.Count == 0)
+        {
+            return [];
+        }
+
+        if (completionTag is not { IsRecordType: true })
+        {
+            throw new ArgumentException("Pre-filled values need a record type as the completion target.");
+        }
+
+        if (given.GroupBy(d => d.TagId).Any(g => g.Count() > 1))
+        {
+            throw new ArgumentException("A field is pre-filled twice.");
+        }
+
+        var fields = await _context.Tags.AsNoTracking().Where(t => t.RecordTypeId == completionTag.Id).ToDictionaryAsync(t => t.Id);
+        var listIds = fields.Values.Where(f => f.OptionListId != null).Select(f => f.OptionListId!.Value).Distinct().ToList();
+        var options = (await _context.TagOptions.AsNoTracking().Where(o => listIds.Contains(o.OptionListId)).ToListAsync())
+            .ToLookup(o => o.OptionListId);
+
+        var result = new List<(Domain.Entities.Tag Field, string Value)>();
+        foreach (var value in given)
+        {
+            if (!fields.TryGetValue(value.TagId, out var field))
+            {
+                throw new ArgumentException($"Tag {value.TagId} is not a field of '{completionTag.TagName}'.");
+            }
+
+            var fieldName = RecordFieldValues.FieldName(completionTag.TagName, field.TagName);
+            var fieldOptions = field.OptionListId is int listId ? options[listId].ToList() : null;
+            result.Add((field, RecordFieldValues.Normalize(field, fieldName, value.Value, fieldOptions)!));
+        }
+
+        return result.OrderBy(d => d.Field.RecordFieldOrder).ThenBy(d => d.Field.Id).ToList();
+    }
+
+    // Pre-filled values belong to the reminder's record type: null keeps them while it stays the
+    // completion target, and another target drops them. Says what changed, for the event log.
+    private async Task<string?> ApplyRecordDefaults(Domain.Entities.Reminder item, Domain.Entities.Tag? completionTag, List<RecordFieldDefault>? requested, Guid userId)
+    {
+        var stillFits = completionTag is { IsRecordType: true }
+            && item.FieldDefaults.All(d => d.FieldTag?.RecordTypeId == completionTag.Id);
+        if (requested == null && stillFits)
+        {
+            return null;
+        }
+
+        var wanted = requested == null ? [] : await ResolveRecordDefaults(completionTag, requested);
+        var before = DescribeDefaults(item.FieldDefaults
+            .Where(d => d.FieldTag != null)
+            .Select(d => (d.FieldTag!, d.Value))
+            .OrderBy(d => d.Item1.RecordFieldOrder)
+            .ToList());
+
+        foreach (var gone in item.FieldDefaults.Where(d => wanted.All(w => w.Field.Id != d.FieldTagId)).ToList())
+        {
+            item.FieldDefaults.Remove(gone);
+            _context.ReminderFieldDefaults.Remove(gone);
+        }
+
+        foreach (var (field, value) in wanted)
+        {
+            var existing = item.FieldDefaults.FirstOrDefault(d => d.FieldTagId == field.Id);
+            if (existing != null)
+            {
+                existing.Value = value;
+            }
+            else
+            {
+                item.FieldDefaults.Add(new ReminderFieldDefault { UserId = userId, FieldTagId = field.Id, Value = value });
+            }
+        }
+
+        var after = DescribeDefaults(wanted);
+
+        return before == after ? null : $"pre-filled {before}→{after}";
+    }
+
+    private static string DescribeDefaults(IReadOnlyCollection<(Domain.Entities.Tag Field, string Value)> defaults)
+        => defaults.Count == 0 ? "none" : string.Join(", ", defaults.Select(d => $"{d.Field.TagName}={d.Value}"));
+
+    private static RecordFieldDefault ToDefault(Domain.Entities.Tag recordType, Domain.Entities.Tag field, string value) => new()
+    {
+        TagId = field.Id,
+        FieldName = RecordFieldValues.FieldName(recordType.TagName, field.TagName),
+        Value = value
+    };
 
     // A reminder logs to a tag that takes values on their own, or to a record type, which
     // completes through its record form. Not to a computed tag (its values come from its rule)
@@ -121,6 +223,7 @@ public class ReminderService : IReminderService
     {
         var item = await _context.Reminders
             .Include(i => i.CompletionTag)
+            .Include(i => i.FieldDefaults).ThenInclude(d => d.FieldTag)
             .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
 
         if (item == null)
@@ -128,9 +231,10 @@ public class ReminderService : IReminderService
             throw new KeyNotFoundException("Reminder not found");
         }
 
+        Domain.Entities.Tag? completionTag = null;
         if (request.CompletionTagId.HasValue)
         {
-            var completionTag = await _context.Tags.AsNoTracking().FirstOrDefaultAsync(t => t.Id == request.CompletionTagId.Value && t.UserId == userId)
+            completionTag = await _context.Tags.AsNoTracking().FirstOrDefaultAsync(t => t.Id == request.CompletionTagId.Value && t.UserId == userId)
                 ?? throw new KeyNotFoundException("Tag not found");
             EnsureLoggable(completionTag);
         }
@@ -154,6 +258,7 @@ public class ReminderService : IReminderService
         item.MonitorToDate = request.MonitorToDate;
         item.CompletionTagId = request.CompletionTagId;
         item.AllowUnfilled = request.AllowUnfilled;
+        var defaultsChange = await ApplyRecordDefaults(item, completionTag, request.RecordDefaults, userId);
 
         await _context.SaveChangesAsync();
 
@@ -187,6 +292,10 @@ public class ReminderService : IReminderService
             var newTagName = await ResolveTagName(item.CompletionTagId);
             changes.Add($"completionTag {oldCompletionTagName ?? Describe(oldCompletionTagId)}→{newTagName ?? Describe(item.CompletionTagId)}");
         }
+        if (defaultsChange != null)
+        {
+            changes.Add(defaultsChange);
+        }
 
         if (changes.Count > 0)
         {
@@ -215,6 +324,7 @@ public class ReminderService : IReminderService
     {
         var item = await _context.Reminders
             .Include(i => i.CompletionTag)
+            .Include(i => i.FieldDefaults).ThenInclude(d => d.FieldTag)
             .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
 
         if (item == null)
@@ -342,6 +452,7 @@ public class ReminderService : IReminderService
     {
         var item = await _context.Reminders
             .Include(i => i.CompletionTag)
+            .Include(i => i.FieldDefaults).ThenInclude(d => d.FieldTag)
             .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
 
         if (item == null)
@@ -515,6 +626,7 @@ public class ReminderService : IReminderService
     {
         var item = await _context.Reminders
             .Include(i => i.CompletionTag)
+            .Include(i => i.FieldDefaults).ThenInclude(d => d.FieldTag)
             .FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId);
 
         if (item == null)
@@ -615,10 +727,27 @@ public class ReminderService : IReminderService
             CompletionTagName = item.CompletionTag?.TagName,
             CompletionTagInputTypeId = item.CompletionTag?.InputTypeId,
             CompletionIsRecordType = item.CompletionTag?.IsRecordType == true,
+            RecordDefaults = RecordDefaultsOf(item),
             TriggerId = item.TriggerId,
             TriggerName = item.Trigger?.Name,
             AllowUnfilled = item.AllowUnfilled
         };
+    }
+
+    // The pre-filled values as loaded with the reminder (Include FieldDefaults and their FieldTag).
+    private static List<RecordFieldDefault>? RecordDefaultsOf(Domain.Entities.Reminder item)
+    {
+        if (item.CompletionTag is not { IsRecordType: true } type || item.FieldDefaults.Count == 0)
+        {
+            return null;
+        }
+
+        return item.FieldDefaults
+            .Where(d => d.FieldTag != null)
+            .OrderBy(d => d.FieldTag!.RecordFieldOrder)
+            .ThenBy(d => d.FieldTagId)
+            .Select(d => ToDefault(type, d.FieldTag!, d.Value))
+            .ToList();
     }
 
     private static DateOnly ReferenceLocalDate(DateOnly? date, User? user)

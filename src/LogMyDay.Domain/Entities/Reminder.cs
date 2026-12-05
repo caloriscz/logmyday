@@ -57,4 +57,7 @@ public class Reminder
     public DateOnly? TriggerDay { get; set; }
 
     public ICollection<ReminderDay> Days { get; set; } = new List<ReminderDay>();
+
+    /// <summary>For a reminder on a record type: the values its record form starts with.</summary>
+    public ICollection<ReminderFieldDefault> FieldDefaults { get; set; } = new List<ReminderFieldDefault>();
 }

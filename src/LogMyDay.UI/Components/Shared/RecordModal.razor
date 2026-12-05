@@ -11,7 +11,7 @@
             </button>
         </div>
         <div class="max-h-[calc(90vh-70px)] overflow-y-auto p-6">
-            <RecordEditor RecordTypes="RecordTypes" OptionLists="OptionLists" RecordId="RecordId" DefaultTime="DefaultTime" RecordTypeId="RecordTypeId"
+            <RecordEditor RecordTypes="RecordTypes" OptionLists="OptionLists" RecordId="RecordId" DefaultTime="DefaultTime" RecordTypeId="RecordTypeId" RecordDefaults="RecordDefaults"
                           StartWithDeleteConfirmation="StartWithDeleteConfirmation" OnSaved="OnSaved" OnCanceled="OnCanceled" />
         </div>
     </div>
@@ -23,6 +23,7 @@
     [Parameter] public int? RecordId { get; set; }
     [Parameter] public DateTime DefaultTime { get; set; } = DateTime.Now;
     [Parameter] public int? RecordTypeId { get; set; }
+    [Parameter] public IReadOnlyCollection<RecordFieldDefault>? RecordDefaults { get; set; }
     [Parameter] public bool StartWithDeleteConfirmation { get; set; }
     [Parameter] public EventCallback<RecordResponse?> OnSaved { get; set; }
     [Parameter] public EventCallback OnCanceled { get; set; }

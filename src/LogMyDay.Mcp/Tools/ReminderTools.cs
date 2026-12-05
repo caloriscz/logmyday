@@ -21,6 +21,7 @@ namespace LogMyDay.Mcp.Tools;
 public sealed class ReminderTools(
     McpUserContext user,
     IReminderService reminders,
+    IRecordTypeService recordTypes,
     ITagService tags,
     ITagOptionListService optionLists,
     ITagTriggerEngine triggers,
@@ -29,7 +30,7 @@ public sealed class ReminderTools(
     public sealed record ReorderItem([property: Description("Reminder id.")] int Id, [property: Description("New position; lower first.")] int DisplayOrder);
 
     [McpServerTool(Name = "list_reminders", Title = "List reminders", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Lists reminders with their done/skipped state for a date (default today in the user's time zone), ordered by notify time. Reminders outside their monitoring window are hidden unless includeOutOfWindow is true. isSkipped is also true while the completion tag is day-locked. triggerId and triggerName mark a one-day reminder a trigger created (see list_tag_triggers). snoozedUntil (UTC) is set while today's notification is moved to later (snooze_reminder).")]
+    [Description("Lists reminders with their done/skipped state for a date (default today in the user's time zone), ordered by notify time. Reminders outside their monitoring window are hidden unless includeOutOfWindow is true. isSkipped is also true while the completion tag is day-locked. triggerId and triggerName mark a one-day reminder a trigger created (see list_tag_triggers). snoozedUntil (UTC) is set while today's notification is moved to later (snooze_reminder). recordDefaults are the values a reminder on a record type pre-fills in its record form.")]
     public async Task<IList<ReminderResponse>> ListReminders(
         [Description("yyyy-MM-dd; default today.")] string? date = null,
         [Description("Also return reminders whose monitor window does not cover the date.")] bool includeOutOfWindow = false)
@@ -51,7 +52,7 @@ public sealed class ReminderTools(
 
     [McpServerTool(Name = "create_reminder", Title = "Create reminder", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Authorize(Policy = McpPolicies.Write)]
-    [Description("Creates a reminder. recurrenceType None is stored as Daily. A completionTagId makes complete_reminder log an activity to that tag (autoLogMode Add appends; ResetIfExists replaces the day's row). The monitor window (monitorFromDate/monitorToDate) is when the reminder is active.")]
+    [Description("Creates a reminder. recurrenceType None is stored as Daily. A completionTagId makes complete_reminder log an activity to that tag (autoLogMode Add appends; ResetIfExists replaces the day's row). The monitor window (monitorFromDate/monitorToDate) is when the reminder is active. When completionTagId is a record type, recordDefaults pre-fill some of its fields in the record form the reminder opens; they override the fields' own defaults and the user can change them before saving.")]
     public async Task<ReminderResponse> CreateReminder(
         [Description("Title, e.g. \"Vitamin D 2000 IU\".")] string title,
         [Description("Notes; also the logged value when complete_reminder gets no completionValue.")] string? notes = null,
@@ -62,7 +63,8 @@ public sealed class ReminderTools(
         [Description("First active day, yyyy-MM-dd.")] string? monitorFromDate = null,
         [Description("Last active day, yyyy-MM-dd.")] string? monitorToDate = null,
         [Description("Allow completing without a value.")] bool allowUnfilled = false,
-        [Description("Position among reminders with the same notify time.")] int displayOrder = 0)
+        [Description("Position among reminders with the same notify time.")] int displayOrder = 0,
+        [Description("Only with a record type as completionTagId: values its record form starts with, one per field. Each is checked as a value of its field.")] List<RecordTools.ValueInput>? recordDefaults = null)
     {
         if (completionTagId is int tagId)
         {
@@ -80,7 +82,8 @@ public sealed class ReminderTools(
             MonitorFromDate = monitorFromDate == null ? null : DateArguments.ParseDate(monitorFromDate, "monitorFromDate"),
             MonitorToDate = monitorToDate == null ? null : DateArguments.ParseDate(monitorToDate, "monitorToDate"),
             AllowUnfilled = allowUnfilled,
-            DisplayOrder = displayOrder
+            DisplayOrder = displayOrder,
+            RecordDefaults = await RecordDefaults(completionTagId, recordDefaults)
         };
 
         return await reminders.Create(request, user.UserId);
@@ -88,7 +91,7 @@ public sealed class ReminderTools(
 
     [McpServerTool(Name = "update_reminder", Title = "Update reminder", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Authorize(Policy = McpPolicies.Write)]
-    [Description("Updates a reminder; omitted arguments keep their current value. Pass 0 for completionTagId to detach the tag and \"\" for notifyAt, monitorFromDate or monitorToDate to clear them. recurrenceType None is coerced to Daily.")]
+    [Description("Updates a reminder; omitted arguments keep their current value. Pass 0 for completionTagId to detach the tag and \"\" for notifyAt, monitorFromDate or monitorToDate to clear them. recurrenceType None is coerced to Daily. recordDefaults replace the reminder's pre-filled record values (an empty list clears them); changing completionTagId to another target drops them.")]
     public async Task<ReminderResponse> UpdateReminder(
         [Description("Reminder id.")] int reminderId,
         string? title = null,
@@ -100,7 +103,8 @@ public sealed class ReminderTools(
         [Description("yyyy-MM-dd, or \"\" to clear.")] string? monitorFromDate = null,
         [Description("yyyy-MM-dd, or \"\" to clear.")] string? monitorToDate = null,
         bool? allowUnfilled = null,
-        int? displayOrder = null)
+        int? displayOrder = null,
+        [Description("Only with a record type as the completion target: the values its record form starts with, one per field; replaces the current ones, [] clears them.")] List<RecordTools.ValueInput>? recordDefaults = null)
     {
         var today = await clock.Today(user.UserId);
         var current = await Require(reminderId, today);
@@ -122,7 +126,8 @@ public sealed class ReminderTools(
             MonitorFromDate = monitorFromDate switch { null => current.MonitorFromDate, "" => null, _ => DateArguments.ParseDate(monitorFromDate, "monitorFromDate") },
             MonitorToDate = monitorToDate switch { null => current.MonitorToDate, "" => null, _ => DateArguments.ParseDate(monitorToDate, "monitorToDate") },
             AllowUnfilled = allowUnfilled ?? current.AllowUnfilled,
-            DisplayOrder = displayOrder ?? current.DisplayOrder
+            DisplayOrder = displayOrder ?? current.DisplayOrder,
+            RecordDefaults = await RecordDefaults(newTagId, recordDefaults)
         };
 
         await reminders.Update(reminderId, request, user.UserId);
@@ -256,6 +261,34 @@ public sealed class ReminderTools(
         var all = await reminders.GetAll(user.UserId, date);
 
         return all.FirstOrDefault(r => r.Id == reminderId) ?? throw new KeyNotFoundException("Reminder not found");
+    }
+
+    // Fields by their name within the record type (or tag id); the service checks each value
+    // against its field. Null keeps the stored values.
+    private async Task<List<RecordFieldDefault>?> RecordDefaults(int? completionTagId, List<RecordTools.ValueInput>? values)
+    {
+        if (values == null)
+        {
+            return null;
+        }
+
+        var given = values.Where(v => v.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)).ToList();
+        if (given.Count == 0)
+        {
+            return [];
+        }
+
+        var type = completionTagId is int typeId
+            ? (await recordTypes.GetAll(user.UserId)).FirstOrDefault(t => t.Id == typeId)
+            : null;
+        if (type == null)
+        {
+            throw new ArgumentException("recordDefaults need a record type as the completion target.");
+        }
+
+        return given
+            .Select(v => new RecordFieldDefault { TagId = RecordTools.ResolveField(type, v.Field).TagId, Value = RecordTools.DefaultText(v.Value) })
+            .ToList();
     }
 
     private async Task<DateOnly> ParseOrToday(string? date)

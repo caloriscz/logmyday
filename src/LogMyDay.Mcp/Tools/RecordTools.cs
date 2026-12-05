@@ -286,7 +286,7 @@ public sealed class RecordTools(
     }
 
     // A default as the record type service reads it, which checks and normalizes it.
-    private static string? DefaultText(JsonElement? value) => value?.ValueKind switch
+    internal static string? DefaultText(JsonElement? value) => value?.ValueKind switch
     {
         JsonValueKind.String => value.Value.GetString(),
         JsonValueKind.Number => value.Value.GetRawText(),
@@ -310,7 +310,7 @@ public sealed class RecordTools(
         }
     }
 
-    private static RecordFieldResponse ResolveField(RecordTypeResponse type, string field)
+    internal static RecordFieldResponse ResolveField(RecordTypeResponse type, string field)
     {
         var query = field?.Trim() ?? string.Empty;
         var match = type.Fields.FirstOrDefault(f => string.Equals(f.Name, query, StringComparison.OrdinalIgnoreCase))

@@ -23,6 +23,16 @@ public class ReminderBackup
     public DateOnly? MonitorToDate { get; set; }
     public bool AllowUnfilled { get; set; }
     public List<ReminderDayBackup> Days { get; set; } = new();
+
+    /// <summary>For a reminder on a record type: the values its record form starts with.</summary>
+    public List<ReminderRecordDefaultBackup> RecordDefaults { get; set; } = new();
+}
+
+/// <summary>A reminder's pre-filled value: the field by its name within the record type.</summary>
+public class ReminderRecordDefaultBackup
+{
+    public string Field { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
 }
 
 public class ReminderDayBackup
