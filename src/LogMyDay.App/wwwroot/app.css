@@ -449,7 +449,8 @@ body {
     padding: 0;
 }
 
-/* Wide layout mode — toggled via navbar icon, persisted in localStorage */
+/* Wide layout mode — toggled via navbar icon, persisted in localStorage.
+   Only the classes below are relaxed; a page capped with max-w-7xl or similar ignores the toggle. */
 html.layout-wide .layout-constrained,
 html.layout-wide .max-w-screen-2xl,
 html.layout-wide .max-w-screen-lg,
