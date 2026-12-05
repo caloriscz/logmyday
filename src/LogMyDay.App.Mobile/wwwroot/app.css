@@ -175,19 +175,13 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
 
 /* Comprehensive theme coverage - respect inline Tailwind classes */
 [data-bs-theme="light"] .container,
-[data-bs-theme="light"] .container-fluid,
-[data-bs-theme="light"] main,
-[data-bs-theme="light"] .row,
-[data-bs-theme="light"] .col {
+[data-bs-theme="light"] main {
     color: var(--text-color);
 }
 
 /* Comprehensive dark theme coverage - respect inline Tailwind classes */
 [data-bs-theme="dark"] .container,
-[data-bs-theme="dark"] .container-fluid,
-[data-bs-theme="dark"] main,
-[data-bs-theme="dark"] .row,
-[data-bs-theme="dark"] .col {
+[data-bs-theme="dark"] main {
     color: var(--text-color);
 }
 
@@ -200,7 +194,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
 }
 
 /* Tailwind dark mode for form controls */
-.dark .form-control,
 .dark .form-select,
 .dark input,
 .dark select,
@@ -210,7 +203,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
     border-color: rgb(51 65 85) !important; /* slate-700 */
 }
 
-.dark .form-control:focus,
 .dark .form-select:focus,
 .dark input:focus,
 .dark select:focus,
@@ -221,7 +213,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
     box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25) !important;
 }
 
-.dark .form-control:focus-visible,
 .dark .form-select:focus-visible,
 .dark input:focus-visible,
 .dark select:focus-visible,
@@ -231,14 +222,12 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
     box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25) !important;
 }
 
-.dark .form-control::placeholder,
 .dark input::placeholder,
 .dark textarea::placeholder {
     color: rgb(148 163 184) !important; /* slate-400 */
 }
 
 /* Dark theme readonly state */
-.dark .form-control[readonly],
 .dark .form-select[readonly],
 .dark input[readonly],
 .dark select[readonly],
@@ -250,7 +239,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
 }
 
 /* Dark theme disabled state */
-.dark .form-control:disabled,
 .dark .form-select:disabled,
 .dark input:disabled,
 .dark select:disabled,
@@ -260,16 +248,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
     border-color: rgb(30 41 59) !important; /* slate-800 */
     cursor: not-allowed !important;
     opacity: 0.6 !important;
-}
-
-[data-bs-theme="dark"] .form-check-input {
-    background-color: #495057 !important;
-    border-color: var(--border-color) !important;
-}
-
-[data-bs-theme="dark"] .form-check-input:checked {
-    background-color: var(--primary-color) !important;
-    border-color: var(--primary-color) !important;
 }
 
 [data-bs-theme="dark"] .btn-outline-secondary {
@@ -297,11 +275,6 @@ h1:focus, h2:focus, h3:focus, h4:focus, h5:focus, h6:focus {
 [data-bs-theme="dark"] .navbar-brand,
 [data-bs-theme="dark"] .navbar-brand span {
     color: #f8f9fa !important;
-}
-
-/* Override Bootstrap's own dark theme styles */
-[data-bs-theme="dark"] .bg-light {
-    background-color: var(--card-bg) !important;
 }
 
 [data-bs-theme="dark"] .text-dark {
@@ -438,7 +411,7 @@ a, .btn-link {
     box-shadow: 0 4px 8px var(--shadow);
 }
 
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
+.btn:focus, .btn:active:focus, .btn-link.nav-link:focus {
   box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.25);
 }
 
@@ -467,19 +440,6 @@ h1:focus {
     .blazor-error-boundary::after {
         content: "An error has occurred."
     }
-
-.darker-border-checkbox.form-check-input {
-    border-color: #929292;
-}
-
-.form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
-    color: var(--bs-secondary-color);
-    text-align: end;
-}
-
-.form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
-    text-align: start;
-}
 
 /* Calendar Styles */
 .calendar-grid {
@@ -565,7 +525,7 @@ body {
 }
 
 /* Container improvements */
-.container, .container-fluid {
+.container {
     padding-top: 0;
     margin-top: 0;
 }
@@ -592,7 +552,7 @@ main {
 }
 
 /* Enhanced Professional Styling - Consistent with Tailwind */
-.form-control, .form-select {
+.form-select {
     border-radius: 0.375rem; /* rounded-md */
     border: 1px solid rgb(209 213 219); /* gray-300 */
     background-color: rgb(255 255 255); /* white */
@@ -604,25 +564,21 @@ main {
     transition: all 0.15s ease;
 }
 
-.form-control:focus, .form-select:focus {
+.form-select:focus {
     outline: none;
     border-color: rgb(14 165 233); /* sky-500 */
     box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);
     background-color: rgb(255 255 255); /* white */
 }
 
-.form-control:focus-visible, .form-select:focus-visible {
+.form-select:focus-visible {
     outline: none;
     border-color: rgb(14 165 233); /* sky-500 */
     box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);
 }
 
-.form-control::placeholder {
-    color: rgb(156 163 175); /* gray-400 */
-}
-
 /* Readonly state */
-.form-control[readonly], .form-select[readonly] {
+.form-select[readonly] {
     background-color: rgb(243 244 246); /* gray-100 */
     color: rgb(107 114 128); /* gray-500 */
     cursor: not-allowed;
@@ -630,7 +586,7 @@ main {
 }
 
 /* Disabled state */
-.form-control:disabled, .form-select:disabled {
+.form-select:disabled {
     background-color: rgb(243 244 246); /* gray-100 */
     color: rgb(156 163 175); /* gray-400 */
     cursor: not-allowed;
@@ -662,8 +618,7 @@ main {
 @media screen and (max-width: 768px) {
     /* Target all possible padding classes and elements */
     .px-4, 
-    .content.px-4, 
-    .container-fluid.px-4,
+    .content.px-4,
     .container.px-4,
     article.content,
     main article.content,
@@ -677,19 +632,13 @@ main {
         padding-left: 0.5rem !important;
         padding-right: 0.5rem !important;
     }
-    
-    /* Additional containers that might have padding */
-    .container-fluid {
-        padding-left: 0.5rem !important;
-        padding-right: 0.5rem !important;
-    }
+
 }
 
 /* Even smaller screens */
 @media screen and (max-width: 576px) {
     .px-4, 
-    .content.px-4, 
-    .container-fluid.px-4,
+    .content.px-4,
     .container.px-4,
     article.content,
     main article.content,
@@ -698,11 +647,7 @@ main {
         padding-left: 0.25rem !important;
         padding-right: 0.25rem !important;
     }
-    
-    .container-fluid {
-        padding-left: 0.25rem !important;
-        padding-right: 0.25rem !important;
-    }
+
 }
 
 /* Mobile Modal Enhancements */
@@ -735,7 +680,6 @@ main {
     .content.px-4,
     article.content.px-4,
     .px-4,
-    .container-fluid.px-4,
     main article.content {
         padding-left: 0.5rem !important;
         padding-right: 0.5rem !important;
@@ -901,7 +845,7 @@ main {
     display: inline-block;
 }
 
-.culture-aware-datepicker-wrapper .form-control {
+.culture-aware-datepicker-wrapper input {
     cursor: pointer;
 }
 
@@ -970,7 +914,7 @@ main {
         margin-right: 0;
     }
     
-    .container, .container-fluid {
+    .container {
         padding-left: 0.25rem;
         padding-right: 0.25rem;
     }
@@ -982,12 +926,6 @@ main {
     }
     
     .px-4 {
-        padding-left: 0.25rem !important;
-        padding-right: 0.25rem !important;
-    }
-    
-    /* Reduce container padding even more on very small screens */
-    .container-fluid.px-4 {
         padding-left: 0.25rem !important;
         padding-right: 0.25rem !important;
     }
@@ -1020,13 +958,7 @@ main {
 /* BOOTSTRAP 5.3 CONTAINER PADDING OVERRIDE FOR MOBILE */
 /* Override Bootstrap's default container horizontal padding on small breakpoints */
 @media (max-width: 576px) {
-    .container,
-    .container-fluid,
-    .container-sm,
-    .container-md,
-    .container-lg,
-    .container-xl,
-    .container-xxl {
+    .container {
         padding-left: 0.5rem !important;
         padding-right: 0.5rem !important;
     }
@@ -1034,13 +966,7 @@ main {
 
 /* For very small screens */
 @media (max-width: 360px) {
-    .container,
-    .container-fluid,
-    .container-sm,
-    .container-md,
-    .container-lg,
-    .container-xl,
-    .container-xxl {
+    .container {
         padding-left: 0.25rem !important;
         padding-right: 0.25rem !important;
     }
