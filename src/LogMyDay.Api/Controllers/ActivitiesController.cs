@@ -239,9 +239,13 @@ public class ActivitiesController : BaseApiController
         [FromQuery] int? activityId = null)
     {
         var userId = GetCurrentUserId();
-        var hasDuplicate = await _activityService.HasActivityForTimeGranularity(tagId, dateStarted, userId, activityId);
+        var existingActivityId = await _activityService.FindActivityInPeriod(tagId, dateStarted, userId, activityId);
 
-        return Ok(new DuplicateCheckResponse { HasDuplicate = hasDuplicate });
+        return Ok(new DuplicateCheckResponse
+        {
+            HasDuplicate = existingActivityId.HasValue,
+            ExistingActivityId = existingActivityId
+        });
     }
 
     [HttpGet("period-sum")]

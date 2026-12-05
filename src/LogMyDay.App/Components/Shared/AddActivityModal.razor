@@ -18,7 +18,7 @@
     <div class="absolute inset-0 bg-gray-600 bg-opacity-75" @onclick="HandleBackdropClick"></div>
     <div class="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-hidden z-10">
         <div class="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-white">@(IsEditMode ? "Edit Activity" : recordMode ? "Log Record" : "Add New Activity")</h3>
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-white">@(Editing ? "Edit Activity" : recordMode ? "Log Record" : "Add New Activity")</h3>
             <button type="button" @onclick="HandleCloseClick" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
@@ -27,7 +27,7 @@
         </div>
         <div class="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
             @* Values measured together are logged as a record: one form for all its fields. *@
-            @if (!IsEditMode && recordTypes.Count > 0)
+            @if (!Editing && recordTypes.Count > 0)
             {
                 <div class="mb-5 inline-flex rounded-lg border border-gray-300 p-0.5 dark:border-gray-600">
                     <button type="button" class="@ModeCss(!recordMode)" @onclick="() => recordMode = false">Activity</button>
@@ -191,7 +191,7 @@
                         </div>
                     }
 
-                    @if (!IsEditMode)
+                    @if (!Editing)
                     {
                         <div class="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40">
                             <label class="flex items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-200" for="@($"{modalId}AddAnother")">
@@ -225,7 +225,7 @@
                         <div class="relative">
                             <div class="flex">
                                 <button type="submit" class="rounded-l-lg bg-primary-600 px-4 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500">
-                                    @(IsEditMode ? "Update" : "Save")
+                                    @(Editing ? "Update" : "Save")
                                 </button>
                                 <button type="button" @onclick="ToggleSaveDropdown" @onclick:stopPropagation="true" class="rounded-r-lg border-l border-primary-700 bg-primary-600 px-2 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-hidden focus:ring-2 focus:ring-primary-500" aria-label="More save options">
                                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -287,7 +287,15 @@
 
     // Split-button state
     private bool showSaveDropdown = false;
-    private bool saveAndAdvance = false;
+
+    // After "Save & next day" the form moves on by itself, to the next day's activity or a new
+    // entry, whichever way the host opened it; the host's parameters still describe that opening.
+    private bool advanced;
+    private int? advancedActivityId;
+
+    private bool Editing => advanced ? advancedActivityId.HasValue : IsEditMode;
+
+    private int? EditingActivityId => !Editing ? null : advanced ? advancedActivityId : ActivityId;
 
     // Period sum info for MaxValue capacity hints
     private PeriodSumResponse? periodSumInfo;
@@ -312,6 +320,66 @@
         }
     }
 
+    // "Save & next day": a tag without multiple values whose next day already has its activity opens
+    // that one for editing, as another entry would be refused or, for a number, added to it unseen.
+    // Otherwise the next day starts a new entry with the same tag.
+    private async Task AdvanceToNextDay()
+    {
+        ResetFormForAnother();
+        ShiftDate(1);
+        advanced = true;
+        advancedActivityId = null;
+
+        if (await FindTheDaysActivity() is ActivityResponse existing)
+        {
+            advancedActivityId = existing.Id;
+            Activity.Description = existing.Description;
+            Activity.DateStarted = ToDisplayZone(existing.DateStarted);
+            Activity.DateFinished = existing.DateFinished.HasValue ? ToDisplayZone(existing.DateFinished.Value) : null;
+            dateStartedInput = Activity.DateStarted.Date;
+            ApplyExistingValuesToInputs();
+        }
+
+        await LoadPeriodSumInfo();
+    }
+
+    private async Task<ActivityResponse?> FindTheDaysActivity()
+    {
+        if (selectedTag is null || selectedTag.IsRepeatable || selectedTag.TimeGranularity == TimeGranularity.Exact
+            || Activity.PrimaryTagId is not int tagId)
+        {
+            return null;
+        }
+
+        try
+        {
+            var check = await ActivityApi.CheckDuplicate(tagId, Activity.DateStarted);
+            if (check.ExistingActivityId is not int existingActivityId)
+            {
+                return null;
+            }
+
+            var existing = await ActivityApi.GetCalendarById(existingActivityId);
+
+            return existing.RecordId is null ? existing : null;
+        }
+        catch (Exception ex)
+        {
+            // The save went through. A new entry for the day is still checked for duplicates.
+            Logger.LogWarning(ex, "Failed to look up the next day's activity for tag {TagId}", tagId);
+
+            return null;
+        }
+    }
+
+    // Activity times are the user's wall clock and are shown as stored; only a value with a kind is converted.
+    private DateTime ToDisplayZone(DateTime dateTime) => dateTime.Kind switch
+    {
+        DateTimeKind.Utc => TimeZoneInfo.ConvertTimeFromUtc(dateTime, effectiveTimeZone),
+        DateTimeKind.Local => TimeZoneInfo.ConvertTime(dateTime, effectiveTimeZone),
+        _ => dateTime
+    };
+
     private void ToggleSaveDropdown()
     {
         showSaveDropdown = !showSaveDropdown;
@@ -319,9 +387,8 @@
 
     private async Task HandleSaveAndAdvanceClick()
     {
-        saveAndAdvance = true;
         showSaveDropdown = false;
-        await HandleValidSubmit();
+        await Save(advance: true);
     }
 
     // Localization fields
@@ -329,7 +396,7 @@
     private TimeZoneInfo effectiveTimeZone = TimeZoneInfo.Local;
 
     // Track if any activities were created during this modal session
-    private bool anyActivitiesCreated = false;
+    private bool anyActivitiesSaved = false;
 
     private string modalId => ModalId;
 
@@ -378,7 +445,7 @@
     // Hosts read the request they get (e.g. Scan names its tag), so a record passes an empty one.
     private async Task OnRecordSaved()
     {
-        anyActivitiesCreated = false;
+        anyActivitiesSaved = false;
         await OnActivityCreated.InvokeAsync(new ActivityRequest { DateStarted = Activity.DateStarted });
     }
 
@@ -404,6 +471,12 @@
         if (DisplayTimeZone is not null)
         {
             effectiveTimeZone = DisplayTimeZone;
+        }
+
+        // Moved on by "Save & next day": the form keeps the day and entry it moved to.
+        if (advanced)
+        {
+            return;
         }
 
         if (IsEditMode)
@@ -469,7 +542,9 @@
 
     private DateTime GetTodayInDisplayZone() => GetCurrentDateTimeInDisplayZone().Date;
 
-    private async Task HandleValidSubmit()
+    private Task HandleValidSubmit() => Save(advance: false);
+
+    private async Task Save(bool advance)
     {
         try
         {
@@ -491,7 +566,7 @@
                         var duplicateCheck = await ActivityApi.CheckDuplicate(
                             Activity.PrimaryTagId.Value,
                             Activity.DateStarted,
-                            IsEditMode ? ActivityId : null);
+                            EditingActivityId);
 
                         if (duplicateCheck.HasDuplicate)
                         {
@@ -504,23 +579,33 @@
                 }
             }
 
-            if (IsEditMode && ActivityId.HasValue)
+            if (EditingActivityId is int editingActivityId)
             {
-                var updatedActivity = await ActivityApi.UpdateCalendarItem(ActivityId.Value, Activity);
+                var updatedActivity = await ActivityApi.UpdateCalendarItem(editingActivityId, Activity);
                 SaveNotices.Show(updatedActivity.Warnings, updatedActivity.Reminders);
+
+                if (advance)
+                {
+                    // The host hears of the save when the form closes.
+                    anyActivitiesSaved = true;
+                    await AdvanceToNextDay();
+
+                    return;
+                }
+
+                // The host opened an add (or another activity): it finishes as one.
+                if (advanced)
+                {
+                    await OnActivityCreated.InvokeAsync(Activity);
+                    anyActivitiesSaved = false;
+                    await HandleCloseClick();
+
+                    return;
+                }
 
                 if (OnActivityUpdated.HasDelegate)
                 {
                     await OnActivityUpdated.InvokeAsync();
-                }
-
-                if (saveAndAdvance)
-                {
-                    saveAndAdvance = false;
-                    showSaveDropdown = false;
-                    ShiftDate(1);
-
-                    return;
                 }
 
                 await HandleCloseClick();
@@ -529,19 +614,16 @@
 
             var createdActivity = await ActivityApi.CreateCalendarItem(Activity);
             SaveNotices.Show(createdActivity.Warnings, createdActivity.Reminders);
-            anyActivitiesCreated = true;
+            anyActivitiesSaved = true;
 
-            if (saveAndAdvance)
+            if (advance)
             {
-                saveAndAdvance = false;
-                showSaveDropdown = false;
-                ResetFormForAnother();
-                ShiftDate(1);
+                await AdvanceToNextDay();
             }
             else if (!AddAnotherAfterSave)
             {
                 await OnActivityCreated.InvokeAsync(Activity);
-                anyActivitiesCreated = false;
+                anyActivitiesSaved = false;
                 await HandleCloseClick();
             }
             else
@@ -624,7 +706,7 @@
 
         try
         {
-            periodSumInfo = await ActivityApi.GetPeriodSum(Activity.PrimaryTagId.Value, Activity.DateStarted, IsEditMode ? ActivityId : null);
+            periodSumInfo = await ActivityApi.GetPeriodSum(Activity.PrimaryTagId.Value, Activity.DateStarted, EditingActivityId);
         }
         catch (Exception ex)
         {
@@ -995,7 +1077,7 @@
         timeValue = null;
         decimalValue = null;
         dateFinishedInput = null;
-        anyActivitiesCreated = false; // Reset tracking when form is reset
+        anyActivitiesSaved = false; // Reset tracking when form is reset
     }
 
     private void ResetFormForAnother()
@@ -1049,24 +1131,24 @@
     {
         // If activities were created but we're closing without invoking OnActivityCreated,
         // notify the parent to refresh by invoking it with a null activity
-        if (anyActivitiesCreated && OnActivityCreated.HasDelegate)
+        if (anyActivitiesSaved && OnActivityCreated.HasDelegate)
         {
             await OnActivityCreated.InvokeAsync(null!);
         }
         
-        anyActivitiesCreated = false; // Reset for next time modal opens
+        anyActivitiesSaved = false; // Reset for next time modal opens
         await OnCanceled.InvokeAsync();
     }
     
     private async Task HandleBackdropClick()
     {
         // If activities were created but are closing without invoking OnActivityCreated, notify parent to refresh by invoking it with a null activity
-        if (anyActivitiesCreated && OnActivityCreated.HasDelegate)
+        if (anyActivitiesSaved && OnActivityCreated.HasDelegate)
         {
             await OnActivityCreated.InvokeAsync(null!);
         }
         
-        anyActivitiesCreated = false; // Reset for next time modal opens
+        anyActivitiesSaved = false; // Reset for next time modal opens
         await OnCanceled.InvokeAsync();
     }
 }

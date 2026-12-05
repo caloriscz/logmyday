@@ -267,6 +267,11 @@
     /// <summary>Opens the host's record dialog for this dialog's time; this dialog closes.</summary>
     [Parameter] public EventCallback<DateTime> OnLogRecord { get; set; }
 
+    /// <summary>Puts this dialog, still open, in edit mode for that activity. "Save &amp; next day" asks
+    /// for it when a tag without multiple values already has the next day's activity; without it,
+    /// the next day starts a new entry.</summary>
+    [Parameter] public EventCallback<ActivityResponse> OnEditActivity { get; set; }
+
     private TagResponse? selectedTag;
     private TagOptionListResponse? selectedOptionList;
     private string? selectedOptionValue;
@@ -280,7 +285,6 @@
 
     // Split-button state
     private bool showSaveDropdown = false;
-    private bool saveAndAdvance = false;
 
     // Period sum info for MaxValue capacity hints
     private PeriodSumResponse? periodSumInfo;
@@ -302,6 +306,62 @@
         }
     }
 
+    // "Save & next day": a tag without multiple values whose next day already has its activity opens
+    // that one for editing, as another entry would be refused or, for a number, added to it unseen.
+    // Otherwise the next day starts a new entry with the same tag. This dialog stays on the page and
+    // the host owns its mode, so the host switches it: after the save it starts a new entry, as after
+    // any add (it may hand over a new request), and it opens the next day's activity for editing.
+    private async Task AdvanceToNextDay()
+    {
+        var tagId = Activity.PrimaryTagId;
+        var nextDay = Activity.DateStarted.AddDays(1);
+        var nextDayFinished = Activity.DateFinished?.AddDays(1);
+
+        await OnActivityCreated.InvokeAsync(Activity);
+
+        Activity.PrimaryTagId = tagId;
+        Activity.DateStarted = nextDay;
+        Activity.DateFinished = nextDayFinished;
+        OnTagSelectionChanged();
+        ResetFormForAnother();
+
+        if (OnEditActivity.HasDelegate && await FindTheDaysActivity() is ActivityResponse existing)
+        {
+            await OnEditActivity.InvokeAsync(existing);
+        }
+
+        await LoadPeriodSumInfo();
+    }
+
+    private async Task<ActivityResponse?> FindTheDaysActivity()
+    {
+        if (selectedTag is null || selectedTag.IsRepeatable || selectedTag.TimeGranularity == TimeGranularity.Exact
+            || Activity.PrimaryTagId is not int tagId)
+        {
+            return null;
+        }
+
+        try
+        {
+            var check = await ActivityApi.CheckDuplicate(tagId, Activity.DateStarted);
+            if (check.ExistingActivityId is not int existingActivityId)
+            {
+                return null;
+            }
+
+            var existing = await ActivityApi.GetCalendarById(existingActivityId);
+
+            return existing.RecordId is null ? existing : null;
+        }
+        catch (Exception ex)
+        {
+            // The save went through. A new entry for the day is still checked for duplicates.
+            Logger.LogWarning(ex, "Failed to look up the next day's activity for tag {TagId}", tagId);
+
+            return null;
+        }
+    }
+
     private void ToggleSaveDropdown()
     {
         showSaveDropdown = !showSaveDropdown;
@@ -309,9 +369,8 @@
 
     private async Task HandleSaveAndAdvanceClick()
     {
-        saveAndAdvance = true;
         showSaveDropdown = false;
-        await HandleValidSubmit();
+        await Save(advance: true);
     }
     private int? lastInitializedTagId = null;
     private DateTime? lastAppliedPreselectedDate = null;
@@ -448,7 +507,9 @@
 
     private DateTime GetTodayInDisplayZone() => GetCurrentDateTimeInDisplayZone().Date;
 
-    private async Task HandleValidSubmit()
+    private Task HandleValidSubmit() => Save(advance: false);
+
+    private async Task Save(bool advance)
     {
         try
         {
@@ -486,18 +547,17 @@
                 var updatedActivity = await ActivityApi.UpdateCalendarItem(ActivityId.Value, Activity);
                 SaveNotices.Show(updatedActivity.Warnings, updatedActivity.Reminders);
 
+                // The host would close the dialog on an update; it moves on instead.
+                if (advance)
+                {
+                    await AdvanceToNextDay();
+
+                    return;
+                }
+
                 if (OnActivityUpdated.HasDelegate)
                 {
                     await OnActivityUpdated.InvokeAsync();
-                }
-
-                if (saveAndAdvance)
-                {
-                    saveAndAdvance = false;
-                    showSaveDropdown = false;
-                    ShiftDate(1);
-
-                    return;
                 }
 
                 await HideModalAsync();
@@ -506,17 +566,18 @@
 
             var createdActivity = await ActivityApi.CreateCalendarItem(Activity);
             SaveNotices.Show(createdActivity.Warnings, createdActivity.Reminders);
+
+            if (advance)
+            {
+                await AdvanceToNextDay();
+
+                return;
+            }
+
             await OnActivityCreated.InvokeAsync(Activity);
 
             // Close the modal after successful submission only if not adding another
-            if (saveAndAdvance)
-            {
-                saveAndAdvance = false;
-                showSaveDropdown = false;
-                ResetFormForAnother();
-                ShiftDate(1);
-            }
-            else if (!AddAnotherAfterSave)
+            if (!AddAnotherAfterSave)
             {
                 await HideModalAsync();
             }

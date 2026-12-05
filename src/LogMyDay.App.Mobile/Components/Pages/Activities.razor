@@ -365,7 +365,8 @@
     OnError="@HandleActivityError"
     ErrorMessage="@errorMessage"
     RecordTypes="recordTypes"
-    OnLogRecord="OpenNewRecord" />
+    OnLogRecord="OpenNewRecord"
+    OnEditActivity="EditActivity" />
 
 @if (recordModalId != null || newRecordTime != null)
 {
@@ -746,24 +747,29 @@
             return;
         }
 
+        EditActivity(activity);
+        selectedDate = newActivity!.DateStarted.Date;
+
+        StateHasChanged();
+        await ShowAddActivityModalAsync();
+    }
+
+    // Puts the activity dialog in edit mode for the activity. "Save & next day" asks for it, with the
+    // dialog open, when the next day already has the activity of a tag without multiple values.
+    private void EditActivity(LogMyDay.Shared.DTOs.ActivityResponse activity)
+    {
         isEditMode = true;
         editingActivityId = activity.Id;
-
-        var startLocal = NormalizeToLocal(activity.DateStarted);
 
         newActivity = new LogMyDay.Shared.DTOs.ActivityRequest
         {
             PrimaryTagId = activity.PrimaryTagId,
             Description = activity.Description,
-            DateStarted = startLocal,
+            DateStarted = NormalizeToLocal(activity.DateStarted),
             DateFinished = activity.DateFinished.HasValue ? NormalizeToLocal(activity.DateFinished.Value) : null
         };
 
-        selectedDate = startLocal.Date;
         errorMessage = null;
-
-        StateHasChanged();
-        await ShowAddActivityModalAsync();
     }
 
     private async Task ProcessPendingNotificationIntentAsync()
