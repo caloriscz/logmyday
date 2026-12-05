@@ -441,6 +441,19 @@
                             }
                         }
                     </div>
+                    @if (_itemForm.CompletionTagId is int _prefillTypeId && _recordTypes.FirstOrDefault(t => t.Id == _prefillTypeId) is { } _prefillType)
+                    {
+                        <div class="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Pre-filled values</p>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The record form this reminder opens starts with these. Fields left empty start with their own default.</p>
+                            </div>
+                            <RecordForm Type="_prefillType" Values="_recordDefaults" OptionLists="_recordOptionLists" ShowTime="false"
+                                        Disabled="_isBusy" IdPrefix="reminder-prefill"
+                                        LabelClass="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                                        InputClass="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-base text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                        </div>
+                    }
                     @if (_itemForm.CompletionTagId.HasValue && _allTags?.FirstOrDefault(t => t.Id == _itemForm.CompletionTagId.Value) is { } _editTag && _editTag.InputTypeId.HasValue)
                     {
                         var _editTagInputTypeId = _editTag.InputTypeId;
@@ -595,7 +608,7 @@
 
 @if (_recordFor != null)
 {
-    <RecordModal RecordTypes="_recordTypes" OptionLists="_recordOptionLists" RecordTypeId="_recordFor.CompletionTagId" DefaultTime="RecordTime()"
+    <RecordModal RecordTypes="_recordTypes" OptionLists="_recordOptionLists" RecordTypeId="_recordFor.CompletionTagId" RecordDefaults="_recordFor.RecordDefaults" DefaultTime="RecordTime()"
                  OnSaved="CompleteWithRecord" OnCanceled="() => _recordFor = null" />
 }
 
@@ -613,6 +626,9 @@
     private bool _isEditingItem;
     private int _editingItemId;
     private ReminderRequest _itemForm = new() { Title = string.Empty };
+
+    // The reminder's pre-filled record values by field tag id, for a record type completion target.
+    private Dictionary<int, string?> _recordDefaults = new();
     private EditContext _itemEditContext = default!;
     private string? _itemModalError;
     private bool? _booleanBoolValue;
@@ -1258,6 +1274,7 @@
             MonitorFromDate = DateOnly.FromDateTime(DateTime.Today)
         };
         _itemEditContext = new EditContext(_itemForm);
+        _recordDefaults = new();
         _booleanBoolValue = null;
         _editIntValue = null;
         _itemModalError = null;
@@ -1282,6 +1299,7 @@
             AllowUnfilled = item.AllowUnfilled
         };
         _itemEditContext = new EditContext(_itemForm);
+        _recordDefaults = (item.RecordDefaults ?? []).ToDictionary(d => d.TagId, d => d.Value);
 
         var tag = _allTags?.FirstOrDefault(t => t.Id == item.CompletionTagId);
         if (IsBooleanInputType(tag?.InputTypeId))
@@ -1336,6 +1354,15 @@
             {
                 _itemForm.Notes = _editIntValue?.ToString(CultureInfo.InvariantCulture);
             }
+
+            // Only the fields of the record type selected now; values typed for another type are dropped.
+            var prefillType = _recordTypes.FirstOrDefault(t => t.Id == _itemForm.CompletionTagId);
+            _itemForm.RecordDefaults = prefillType == null
+                ? []
+                : prefillType.Fields
+                    .Where(f => !string.IsNullOrWhiteSpace(_recordDefaults.GetValueOrDefault(f.TagId)))
+                    .Select(f => new RecordFieldDefault { TagId = f.TagId, Value = _recordDefaults[f.TagId] })
+                    .ToList();
 
             if (_isEditingItem)
             {
