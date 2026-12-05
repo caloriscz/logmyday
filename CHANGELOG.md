@@ -38,6 +38,7 @@ All notable changes to this project will be documented in this file. The format 
 ### Fixed
 
   - Clearing your data removes everything you logged and set up: reminders, colour schemes, day locks and the event log stayed before, and the API and MCP clear also left todo lists. The units and input types stay.
+  - Mobile: the AI link no longer stays missing from the bottom bar for a whole session when the first check of the AI assistant fails, as it did on the first launch after an install. The app asks again after 2, 5, 15, 30 and then every 60 seconds until the server answers. The failure and its cause go to the Event Log as `[mobile] AI link hidden: …`.
   - An admin's clear and backup of another user's data (`DELETE /api/backup/clear`, the MCP tools `admin_clear_all_data` and `admin_export_backup`) work on that user's data.
   - A todo's start and due date save with a date alone, on the web and in the mobile app. Each has a date and a time field; a new date's time starts at the next full hour (06:34 → 07:00) and can be changed. Before, a date without a time was refused as an invalid value. The times only order the items: no notification fires at them.
   - A new installation starts on an empty SQLite file. Before, the oldest migrations failed on SQLite, so only databases created by older versions worked.
