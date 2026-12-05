@@ -45,20 +45,11 @@ public static class TailwindClassExceptions
         .. NoOps("LogMyDay.UI/Components/Tools/AdvancedBreathing.razor", "Bootstrap classes; neither app loads Bootstrap",
             "col-lg-10", "justify-content-center", "small", "text-muted"),
 
-        // Bootstrap Icons on the web, which doesn't load bootstrap-icons.css (app.css has the import
-        // commented out), so these icons don't show.
-        .. NoOps("LogMyDay.App/Components/TodoListsPanel.razor", "Bootstrap Icons; the web app doesn't load bootstrap-icons.css",
-            "bi", "bi-check-lg", "bi-grip-vertical", "bi-x-lg"),
-
         // Classes of the tailwind-scrollbar plugin, which the build doesn't use.
         .. NoOps("LogMyDay.App/Components/Shared/SearchableSelect.razor", "tailwind-scrollbar plugin classes; the plugin isn't installed",
             "dark:scrollbar-thumb-slate-600", "scrollbar-thin", "scrollbar-thumb-slate-700", "scrollbar-track-transparent"),
         .. NoOps("LogMyDay.App.Mobile/Components/Shared/SearchableSelect.razor", "tailwind-scrollbar plugin classes; the plugin isn't installed",
-            "dark:scrollbar-thumb-slate-600", "scrollbar-thin", "scrollbar-thumb-slate-700", "scrollbar-track-transparent"),
-
-        // Tailwind v3; v4 writes the opacity as a modifier (bg-gray-600/75).
-        .. NoOps("LogMyDay.App/Components/Shared/AddActivityModal.razor", "Tailwind v3 class removed in v4",
-            "bg-opacity-75")
+            "dark:scrollbar-thumb-slate-600", "scrollbar-thin", "scrollbar-thumb-slate-700", "scrollbar-track-transparent")
     ];
 
     public static IEnumerable<Entry> All => Allowed.Concat(KnownNoOps);

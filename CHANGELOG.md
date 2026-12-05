@@ -67,6 +67,7 @@ All notable changes to this project will be documented in this file. The format 
   - Reports and Charts end their date ranges on your today, in your time zone: the default month of both exports, the Last Month / Quarter / Year presets, a cleared date picker, and the Charts' last 30, 90 and 365 days. Before, they ended on the server's day.
   - The Backup page's Danger Zone buttons read **Clear My Data** and **Delete My Data**. Before, they read "Clear All Data" and "Delete All Data", though only your own data is cleared.
   - On the web, completing a reminder or todo through its record form opens the form on your current time, in your time zone. Before, near midnight on a server in another time zone, it opened on the server's clock, another day than the panel's; once its time was edited, the record landed on that day and the completion was refused.
+  - Web, Todos: the drag grip on each item and the check and x icons of the reminder's Yes/No dialog show. They were Bootstrap Icons, which the web app doesn't load; they now use the app's own icons. The activity form's backdrop lets the page show through again (grey at 75 %) instead of covering it solid grey.
 
 ## v0.7.3 — 2026‑11‑26
 
