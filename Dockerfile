@@ -51,9 +51,10 @@ WORKDIR /app
 # Create non-root user for security
 RUN groupadd -r logmyday && useradd -r -g logmyday logmyday
 
-# Create directories for the SQLite database, logs and secrets. A new named volume mounted on
-# /app/data takes over this directory's owner, so the non-root user can write the database.
-RUN mkdir -p /app/data /app/Logs /run/secrets && \
+# Create directories for the SQLite database, logs, Data Protection keys and secrets. A new named
+# volume mounted on /app/data or /app/DataProtection-Keys takes over the directory's owner, so the
+# non-root user can write the database and the keys.
+RUN mkdir -p /app/data /app/Logs /app/DataProtection-Keys /run/secrets && \
     chown -R logmyday:logmyday /app
 
 # Copy published application

@@ -14,7 +14,7 @@ This page summarizes the containerized runtime that ships with LogMyDay. Use it 
 | File | Purpose |
 | --- | --- |
 | `Dockerfile` | Multi-stage build that compiles Tailwind assets, publishes the .NET app, and runs as a non-root user on port 9099. |
-| `docker-compose.yml` | Defines the `logmyday-app` service, health checks, secrets mount, and persistent log volume. |
+| `docker-compose.yml` | Defines the `logmyday-app` service, health checks, secrets mount, and the persistent volumes for the data, the logs and the Data Protection keys. |
 | `.dockerignore` | Excludes source artifacts, secrets, and mobile projects from the build context. |
 | `src/LogMyDay.App/appsettings.Docker.json` | Overrides configuration for the container environment. |
 | `docker-config/` | Optional runtime overrides that can be bind-mounted into the container. |
@@ -166,6 +166,36 @@ Up to v0.7.2, the container reached SQL Server through `DB_HOST`, `DB_NAME`, `DB
 3. Remove `DB_HOST`, `DB_NAME`, `DB_USER` and the `db_password` secret from your configuration.
 
 While any of those settings is present and there is no SQLite database at `DB_PATH`, the app stops at start and the container keeps restarting; `docker compose logs logmyday-app` shows the error, which says how to move. Once the database is there, leftover settings are ignored, with a warning in the log.
+
+## Data Protection keys
+
+The app's Data Protection keys sign the sign-in cookies and the tokens of open forms, and they encrypt the AI key stored on **Settings → AI Assistant Configuration**. In the container the keys are in `/app/DataProtection-Keys`. `docker-compose.yml` keeps that folder on the `logmyday-keys` volume, so a rebuilt or recreated container finds the same keys.
+
+```yaml
+# docker-compose.yml snippet
+volumes:
+  - logmyday-keys:/app/DataProtection-Keys
+```
+
+When the keys are lost, for example with `docker compose down -v`, which deletes the volumes:
+
+- everyone has to sign in again, and forms left open have to be reloaded;
+- the stored AI key can't be decrypted, and the assistant fails until you enter the key again on **Settings**.
+
+The keys aren't on the `logmyday-data` volume, so neither **Export Whole Installation** nor a backup of that volume contains them. To move an installation to another host with its sign-ins and its stored AI key, back up the `logmyday-keys` volume too. Keep that copy as private as a password: with the keys, anyone can make sign-in cookies for this installation.
+
+### Upgrading from v0.7.2
+
+Up to v0.7.2 the keys lived only inside the container, so the first `docker compose up --build -d` with the new `docker-compose.yml` starts with an empty `logmyday-keys` volume and signs everyone out once. To keep the sign-ins and the stored AI key, copy the keys out of the old container before the upgrade and into the new one after it:
+
+```powershell
+docker cp logmyday-app:/app/DataProtection-Keys ./DataProtection-Keys
+docker compose up --build -d
+docker cp ./DataProtection-Keys/. logmyday-app:/app/DataProtection-Keys/
+docker compose restart logmyday-app
+```
+
+Then delete the local `DataProtection-Keys` copy.
 
 ## Maintenance Tips
 
