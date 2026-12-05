@@ -5,20 +5,24 @@ namespace LogMyDay.UI.Services;
 /// DoneAt falls on another of the user's days, so both come from one clock: today the current
 /// instant, another day its noon. Mixing clocks (the app's date for DoneAt, the instant for the
 /// record) split them around midnight when the app runs in another time zone than the user, such
-/// as a web server in UTC.</summary>
+/// as a web server in UTC. "Today" is the user's, in the zone given; without one, the app's.</summary>
 public static class RecordCompletionTime
 {
     /// <summary>The record form's default time.</summary>
-    public static DateTime RecordTime(DateTime day)
+    public static DateTime RecordTime(DateTime day) => RecordTime(day, TimeZoneInfo.Local);
+
+    /// <summary>The record form's default time, for a user in that time zone.</summary>
+    public static DateTime RecordTime(DateTime day, TimeZoneInfo zone)
     {
-        return day.Date == DateTime.Today ? DateTime.Now : day.Date.AddHours(12);
+        return day.Date == UserClock.Today(zone) ? DateTime.Now : day.Date.AddHours(12);
     }
 
     /// <summary>The completion's DoneAt, in UTC, for a record saved from that form.</summary>
-    public static DateTime DoneAt(DateTime day)
+    public static DateTime DoneAt(DateTime day) => DoneAt(day, TimeZoneInfo.Local);
+
+    /// <summary>The completion's DoneAt, in UTC, for a user in that time zone.</summary>
+    public static DateTime DoneAt(DateTime day, TimeZoneInfo zone)
     {
-        return day.Date == DateTime.Today
-            ? DateTime.UtcNow
-            : DateTime.SpecifyKind(day.Date.AddHours(12), DateTimeKind.Local).ToUniversalTime();
+        return day.Date == UserClock.Today(zone) ? DateTime.UtcNow : UserClock.NoonUtc(day, zone);
     }
 }
