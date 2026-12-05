@@ -169,18 +169,20 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @{
+                            var viewRows = _view.Rows.Select(r => r.Config).ToList();
+                        }
                         @foreach (var row in _view.Rows)
                         {
                             var rowIndex = row.Index;
 
                             <tr>
                                 <th scope="row" class="@($"{StickyLabelCss} z-20 border-t align-top")">
-                                    @* Render from row.Config, never from _rows[rowIndex]. A mutation such as
-                                       removing a row shortens _rows before Reload's first await, and Blazor
-                                       renders at that await while _view still holds the old row count — so
-                                       indexing the live list here would throw and take down the circuit. *@
+                                    @* Render from row.Config, the rows _view was built from. Blazor renders at
+                                       Reload's first await, when _rows may already be the new set and _view
+                                       still the old one, so the two may differ in length for that moment. *@
                                     <ComparisonRowControls Index="rowIndex" Config="row.Config" Tags="_sortedTags"
-                                                           CanRemove="rowIndex > 0 && _view.Rows.Count > ComparisonConstants.MinRows"
+                                                           CanRemove="ComparisonRowSet.CanRemove(viewRows, rowIndex)"
                                                            SelectClass="@InputCss"
                                                            ConfigChanged="config => OnRowChanged(rowIndex, config)"
                                                            Removed="() => RemoveRow(rowIndex)" />
@@ -238,7 +240,7 @@
                 </table>
             </div>
 
-            <button type="button" class="@NavButtonCss" disabled="@(_rows.Count >= ComparisonConstants.MaxRows)"
+            <button type="button" class="@NavButtonCss" disabled="@(!ComparisonRowSet.CanAdd(_rows))"
                     @onclick="AddRow">
                 <Icon Name="plus" Class="mr-1 h-4 w-4" /> Add metric
             </button>
@@ -294,7 +296,8 @@
 
     private AnchorPosition _anchor;
     private int _columnCount = ComparisonConstants.DefaultColumnCount;
-    private List<ComparisonRowConfig> _rows =
+    // Replaced wholesale through ComparisonRowSet, never changed in place.
+    private IReadOnlyList<ComparisonRowConfig> _rows =
     [
         ComparisonRowConfig.Anchor(),
         ComparisonRowConfig.Comparison()
@@ -349,7 +352,7 @@
         }
 
         _columnCount = stored.ColumnCount;
-        _rows = stored.Rows.ToList();
+        _rows = stored.Rows;
         await Reload();
         StateHasChanged();
     }
@@ -448,48 +451,45 @@
         await SavePreferences();
     }
 
+    // A click queued against a row that is already gone leaves the rows as they are: ComparisonRowSet
+    // returns the same list for an index it can't use.
     private async Task OnRowChanged(int index, ComparisonRowConfig config)
     {
-        // A click queued against an already-removed row would otherwise index past the end and take the
-        // circuit down with it.
-        if (index < 0 || index >= _rows.Count)
-        {
-            return;
-        }
-
-        _rows[index] = config;
-        await Reload();
-        await SavePreferences();
+        await SetRows(ComparisonRowSet.Replace(_rows, index, config));
     }
 
     private async Task AddRow()
     {
-        if (_rows.Count >= ComparisonConstants.MaxRows)
-        {
-            return;
-        }
-
-        _rows.Add(ComparisonRowConfig.Comparison());
-        await Reload();
-        await SavePreferences();
+        await SetRows(ComparisonRowSet.Add(_rows));
     }
 
     private async Task RemoveRow(int index)
     {
-        if (_rows.Count <= ComparisonConstants.MinRows || index <= 0 || index >= _rows.Count)
+        var rows = ComparisonRowSet.Remove(_rows, index);
+
+        if (!ReferenceEquals(rows, _rows))
+        {
+            _selectedColumnIndex = null;
+        }
+
+        await SetRows(rows);
+    }
+
+    private async Task SetRows(IReadOnlyList<ComparisonRowConfig> rows)
+    {
+        if (ReferenceEquals(rows, _rows))
         {
             return;
         }
 
-        _rows.RemoveAt(index);
-        _selectedColumnIndex = null;
+        _rows = rows;
         await Reload();
         await SavePreferences();
     }
 
     private Task SavePreferences()
     {
-        return PreferencesStore.Save(new ComparisonPreferences(_columnCount, _rows.ToList()));
+        return PreferencesStore.Save(new ComparisonPreferences(_columnCount, _rows));
     }
 
     private string GetPillClass(bool isActive) => isActive ? PillActive : PillInactive;

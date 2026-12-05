@@ -2,6 +2,7 @@
 
 @using LogMyDay.Shared.DTOs
 @using LogMyDay.App.Services
+@using LogMyDay.App.Services.ColorSchemes
 @using Refit
 @inject LogMyDay.Shared.Interfaces.IColorSchemeApi ColorSchemeApi
 @inject ILogger<ColorSchemes> Logger
@@ -223,7 +224,7 @@
                                                upper bound sits, which lines the colour controls up down one edge
                                                instead of stepping right on range rows. *@
                                             <div class="flex shrink-0 items-center gap-2">
-                                                <select value="@(row.IsRange ? RangeMode : ExactMode)" @onchange="e => SetRowMode(row, e.Value?.ToString())" class="w-28 rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" disabled="@isBusy" aria-label="Entry type">
+                                                <select value="@(row.IsRange ? RangeMode : ExactMode)" @onchange="e => ColorSchemeEntries.SetMode(row, e.Value?.ToString() == RangeMode)" class="w-28 rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" disabled="@isBusy" aria-label="Entry type">
                                                     <option value="@ExactMode">Exact</option>
                                                     <option value="@RangeMode">Range</option>
                                                 </select>
@@ -332,21 +333,11 @@
     private const string ExactMode = "exact";
     private const string RangeMode = "range";
 
-    // Yes/No schemes are ordinary Exact 1 / Exact 0 entries underneath — the resolver reads a Boolean
-    // tag's "true"/"false" as 1/0 — carrying "Yes"/"No" as their labels. Nothing else in the model
-    // changes, so an old scheme built by hand from 1 and 0 reopens as Yes/No too.
-    private const string YesLabel = "Yes";
-    private const string NoLabel = "No";
-    private const double YesValue = 1;
-    private const double NoValue = 0;
-    private const string YesDefaultColor = "#22c55e";
-    private const string NoDefaultColor = "#ef4444";
-
     private bool isYesNo;
 
     private readonly List<ColorSchemeResponse> schemes = new();
     private ColorSchemeRequest formModel = new() { Name = string.Empty };
-    private readonly List<EntryRow> formEntries = new();
+    private readonly List<ColorSchemeEntryRow> formEntries = new();
 
     private string? loadError;
     private string? formError;
@@ -416,21 +407,9 @@
         };
 
         formEntries.Clear();
-        foreach (var entry in scheme.Entries.OrderBy(e => e.SortOrder))
-        {
-            var isExact = entry.RangeFrom.HasValue && entry.RangeTo.HasValue && entry.RangeFrom == entry.RangeTo;
-            formEntries.Add(new EntryRow
-            {
-                IsRange = !isExact,
-                Value = isExact ? entry.RangeFrom : null,
-                From = entry.RangeFrom,
-                To = entry.RangeTo,
-                Color = entry.Color,
-                Label = entry.Label
-            });
-        }
+        formEntries.AddRange(ColorSchemeEntries.FromEntries(scheme.Entries));
 
-        isYesNo = LooksLikeYesNo(formEntries);
+        isYesNo = ColorSchemeEntries.LooksLikeYesNo(formEntries);
         if (isYesNo)
         {
             ApplyYesNoLayout();
@@ -438,15 +417,6 @@
 
         formError = null;
         showModal = true;
-    }
-
-    /// <summary>Exactly two exact entries, one for 1 and one for 0, in any order — a Yes/No scheme.</summary>
-    private static bool LooksLikeYesNo(List<EntryRow> rows)
-    {
-        return rows.Count == 2
-            && rows.All(r => !r.IsRange && r.Value.HasValue)
-            && rows.Any(r => r.Value == YesValue)
-            && rows.Any(r => r.Value == NoValue);
     }
 
     private void SetYesNo(bool yesNo)
@@ -473,18 +443,12 @@
         }
     }
 
-    /// <summary>
-    /// Replaces the rows with the fixed Yes and No pair, keeping a colour already chosen for 1 or 0 so
-    /// switching type doesn't throw away work.
-    /// </summary>
     private void ApplyYesNoLayout()
     {
-        var yesColor = formEntries.FirstOrDefault(r => !r.IsRange && r.Value == YesValue)?.Color ?? YesDefaultColor;
-        var noColor = formEntries.FirstOrDefault(r => !r.IsRange && r.Value == NoValue)?.Color ?? NoDefaultColor;
+        var rows = ColorSchemeEntries.YesNoRows(formEntries);
 
         formEntries.Clear();
-        formEntries.Add(new EntryRow { Value = YesValue, Label = YesLabel, Color = yesColor });
-        formEntries.Add(new EntryRow { Value = NoValue, Label = NoLabel, Color = noColor });
+        formEntries.AddRange(rows);
     }
 
     private void CloseModal()
@@ -495,43 +459,17 @@
 
     private void AddEntryRow()
     {
-        formEntries.Add(new EntryRow { Color = PresetColors[3] });
+        formEntries.Add(new ColorSchemeEntryRow { Color = PresetColors[3] });
     }
 
-    /// <summary>
-    /// Switches a row between exact and range, carrying the number across so changing your mind does not
-    /// silently discard what you already typed.
-    /// </summary>
-    private static void SetRowMode(EntryRow row, string? mode)
-    {
-        var isRange = mode == RangeMode;
-
-        if (row.IsRange == isRange)
-        {
-            return;
-        }
-
-        if (isRange)
-        {
-            row.From = row.Value;
-            row.To = row.Value;
-        }
-        else
-        {
-            row.Value = row.From ?? row.To;
-        }
-
-        row.IsRange = isRange;
-    }
-
-    private void RemoveEntryRow(EntryRow row)
+    private void RemoveEntryRow(ColorSchemeEntryRow row)
     {
         formEntries.Remove(row);
     }
 
     private async Task HandleSubmit()
     {
-        formError = ValidateEntries();
+        formError = ColorSchemeEntries.Validate(formEntries, isYesNo);
 
         if (formError is not null)
         {
@@ -540,14 +478,7 @@
 
         isBusy = true;
 
-        formModel.Entries = formEntries.Select((row, index) => new ColorSchemeEntryRequest
-        {
-            RangeFrom = row.IsRange ? row.From : row.Value,
-            RangeTo = row.IsRange ? row.To : row.Value,
-            Color = row.Color,
-            SortOrder = index,
-            Label = isYesNo ? row.Label : null
-        }).ToList();
+        formModel.Entries = ColorSchemeEntries.ToRequests(formEntries, isYesNo);
 
         try
         {
@@ -576,46 +507,6 @@
         {
             isBusy = false;
         }
-    }
-
-    /// <summary>
-    /// Rejects entries that carry no usable number. Without this an empty row saves as a pair of nulls,
-    /// which the resolver reads as unbounded on both sides — an entry that silently swallows every value.
-    /// </summary>
-    private string? ValidateEntries()
-    {
-        if (isYesNo)
-        {
-            return null;
-        }
-
-        for (var i = 0; i < formEntries.Count; i++)
-        {
-            var row = formEntries[i];
-            var position = i + 1;
-
-            if (!row.IsRange)
-            {
-                if (!row.Value.HasValue)
-                {
-                    return $"Entry {position}: enter the exact value it should match.";
-                }
-
-                continue;
-            }
-
-            if (!row.From.HasValue && !row.To.HasValue)
-            {
-                return $"Entry {position}: a range needs at least one bound — set a minimum, a maximum, or both.";
-            }
-
-            if (row.From.HasValue && row.To.HasValue && row.From > row.To)
-            {
-                return $"Entry {position}: the minimum ({row.From}) is above the maximum ({row.To}).";
-            }
-        }
-
-        return null;
     }
 
     private void ConfirmDelete(ColorSchemeResponse scheme)
@@ -709,15 +600,5 @@
         var toText = to?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "+∞";
 
         return $"{fromText}–{toText}";
-    }
-
-    private sealed class EntryRow
-    {
-        public bool IsRange { get; set; }
-        public double? Value { get; set; }
-        public double? From { get; set; }
-        public double? To { get; set; }
-        public string Color { get; set; } = "#22c55e";
-        public string? Label { get; set; }
     }
 }
