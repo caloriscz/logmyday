@@ -128,6 +128,16 @@ public class ReminderNotificationScheduler
         ScheduleItemAt(item, CalculateNextFireTime(item));
     }
 
+    /// <summary>
+    /// Arms a reminder's alarm at a later time today, for the notification's "Later" button. It
+    /// runs in a broadcast receiver, often in a process with no reminder list, so it takes what the
+    /// notification carried.
+    /// </summary>
+    public void ArmLater(int todoItemId, string title, string? notes, DateTime untilUtc)
+    {
+        ScheduleItemAt(new ReminderResponse { Id = todoItemId, Title = title, Notes = notes }, untilUtc);
+    }
+
     private void ScheduleItemAt(ReminderResponse item, DateTime fireTimeUtc)
     {
         _notificationService.CancelReminderAlarm(item.Id);
@@ -271,7 +281,8 @@ public class ReminderNotificationScheduler
     }
 
     /// <summary>
-    /// The next occurrence (UTC) to arm for a recurring reminder. Today's <c>NotifyAt</c> when it is
+    /// The next occurrence (UTC) to arm for a recurring reminder. Today's later time when the
+    /// notification was moved (<see cref="LaterToday"/>). Otherwise today's <c>NotifyAt</c> when it is
     /// still upcoming and today's occurrence is not already done/skipped; otherwise tomorrow's.
     ///
     /// Reminders recur daily, so being done/skipped <em>today</em> must roll the alarm forward to
@@ -282,6 +293,11 @@ public class ReminderNotificationScheduler
     /// </summary>
     private static DateTime CalculateNextFireTime(ReminderResponse item)
     {
+        if (!item.IsDone && !item.IsSkipped && LaterToday(item) is { } later)
+        {
+            return later;
+        }
+
         var notifyAt = item.NotifyAt!.Value;
 
         var todayFireUtc = DateTime.SpecifyKind(DateTime.Today + notifyAt.ToTimeSpan(), DateTimeKind.Local).ToUniversalTime();
@@ -293,4 +309,19 @@ public class ReminderNotificationScheduler
 
         return DateTime.SpecifyKind(DateTime.Today.AddDays(1) + notifyAt.ToTimeSpan(), DateTimeKind.Local).ToUniversalTime();
     }
+
+    /// <summary>
+    /// Today's notification moved to later, while that time is still ahead: a move the phone holds
+    /// because the server couldn't be reached (newer than anything the server knows), else the
+    /// server's <see cref="ReminderResponse.SnoozedUntil"/>. It replaces today's regular time.
+    /// </summary>
+    private static DateTime? LaterToday(ReminderResponse item)
+    {
+        var later = PendingSnoozeStore.Find(item.Id) ?? (item.SnoozedUntil is { } server ? AsUtc(server) : null);
+
+        return later > DateTime.UtcNow ? later : null;
+    }
+
+    private static DateTime AsUtc(DateTime value)
+        => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 }

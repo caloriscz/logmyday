@@ -24,6 +24,10 @@ LogMyDay keeps you on schedule with reminders that surface required tags and del
 ## Later today
 
 - A reminder's notification can be moved to a later time today. Tomorrow the reminder rings at its regular time again.
+- On Android, tapping a reminder notification opens a dialog for it: **Done** (as the notification's Mark Done), **Later today** (+15 min, +30 min, +1 h, +2 h or a time you pick), **Skip for today**, or **Close**. A reminder done or skipped in the meantime, on the web for example, says so.
+- The notification also has a **Later** button that moves it without opening the app. Choose how far it moves the reminder in Settings → Reminders → Later on the notification (15 min, 30 min, 1 h or 2 h; 15 min by default). Its label shows the delay, and it isn't offered when that delay would pass midnight.
+- The phone re-arms the alarm at once. If it can't reach the server then, it keeps the new time and sends it when you next open Reminders.
+- A phone whose alarm rings for a reminder moved elsewhere (on another phone, with MCP or the API) waits for the new time instead.
 - While it waits, the web reminder list shows the moved time, for example "Later 14:30", in place of the regular time.
 - Completing or skipping the reminder clears it. Moving it again replaces the time.
 - API: `POST /api/reminders/{id}/snooze` with `{ "until": "<UTC date-time>" }`. It answers `400` when the time isn't later today or the reminder has no notification time, and `409` when the reminder is already done or skipped today. `GET /api/reminders` reports the pending time as `snoozedUntil` (UTC).
