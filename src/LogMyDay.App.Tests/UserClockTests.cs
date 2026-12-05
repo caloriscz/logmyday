@@ -61,7 +61,10 @@ public class UserClockTests
         var doneAt = RecordCompletionTime.DoneAt(today, zone);
         var after = DateTime.UtcNow;
 
-        Assert.InRange(record.ToUniversalTime(), before, after);
+        // The record is the user's wall-clock time now, which the form shows and the API keeps as is.
+        Assert.Equal(DateTimeKind.Unspecified, record.Kind);
+        Assert.Equal(today, record.Date);
+        Assert.InRange(TimeZoneInfo.ConvertTimeToUtc(record, zone), before, after);
         Assert.InRange(doneAt, before, after);
 
         var anotherDay = today.AddDays(-3);

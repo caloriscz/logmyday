@@ -8,13 +8,22 @@ namespace LogMyDay.UI.Services;
 /// as a web server in UTC. "Today" is the user's, in the zone given; without one, the app's.</summary>
 public static class RecordCompletionTime
 {
-    /// <summary>The record form's default time.</summary>
-    public static DateTime RecordTime(DateTime day) => RecordTime(day, TimeZoneInfo.Local);
+    /// <summary>The record form's default time, on the app's clock (the mobile app, which runs in the
+    /// user's zone): today the current instant, sent with the app's offset.</summary>
+    public static DateTime RecordTime(DateTime day)
+    {
+        return day.Date == DateTime.Today ? DateTime.Now : day.Date.AddHours(12);
+    }
 
-    /// <summary>The record form's default time, for a user in that time zone.</summary>
+    /// <summary>The record form's default time, for a user in that time zone (the web app): today the
+    /// user's wall-clock time now, Unspecified, which the form shows and the API keeps as the user's
+    /// time. The server's clock would show, look up and, once edited, store another day around
+    /// midnight.</summary>
     public static DateTime RecordTime(DateTime day, TimeZoneInfo zone)
     {
-        return day.Date == UserClock.Today(zone) ? DateTime.Now : day.Date.AddHours(12);
+        return day.Date == UserClock.Today(zone)
+            ? DateTime.SpecifyKind(UserClock.Now(zone), DateTimeKind.Unspecified)
+            : day.Date.AddHours(12);
     }
 
     /// <summary>The completion's DoneAt, in UTC, for a record saved from that form.</summary>

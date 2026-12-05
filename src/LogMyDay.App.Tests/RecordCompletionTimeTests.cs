@@ -42,10 +42,36 @@ public class RecordCompletionTimeTests
     [Fact]
     public async Task ARecordCompletion_Succeeds_WhenTheUsersDateDiffersFromTheApps()
     {
-        var zoneId = new[] { "Pacific/Kiritimati", "Etc/GMT+12" }.First(id =>
+        var zoneId = ZoneWhoseDateDiffersFromTheApps();
+
+        Assert.True(await CompleteWithRecord(zoneId, RecordCompletionTime.RecordTime(DateTime.Today), RecordCompletionTime.DoneAt(DateTime.Today)));
+    }
+
+    // The web app passes the user's zone: the panel shows the user's today, and the record form opens
+    // on the user's wall-clock time. Edited by the user (still the user's time), it stays on that day.
+    [Fact]
+    public async Task ARecordCompletionInTheUsersZone_Succeeds_WhenTheUsersDateDiffersFromTheApps_EvenWithTheTimeEdited()
+    {
+        var zoneId = ZoneWhoseDateDiffersFromTheApps();
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        var usersToday = UserClock.Today(zone);
+        var recordTime = RecordCompletionTime.RecordTime(usersToday, zone);
+        // The form shows the time as it is (yyyy-MM-ddTHH:mm); an edit keeps the shown day and drops the kind.
+        var edited = DateTime.SpecifyKind(recordTime.Date.Add(recordTime.TimeOfDay / 2), DateTimeKind.Unspecified);
+
+        Assert.True(await CompleteWithRecord(zoneId, recordTime, RecordCompletionTime.DoneAt(usersToday, zone)));
+        Assert.True(await CompleteWithRecord(zoneId, edited, RecordCompletionTime.DoneAt(usersToday, zone)));
+    }
+
+    private static string ZoneWhoseDateDiffersFromTheApps()
+    {
+        return new[] { "Pacific/Kiritimati", "Etc/GMT+12" }.First(id =>
             DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(id)))
                 != DateOnly.FromDateTime(DateTime.Today));
+    }
 
+    private static async Task<bool> CompleteWithRecord(string zoneId, DateTime dateStarted, DateTime doneAt)
+    {
         using var connection = new SqliteConnection("DataSource=:memory:");
         connection.Open();
         using var context = new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite(connection).Options);
@@ -66,17 +92,17 @@ public class RecordCompletionTimeTests
         var record = await records.Create(new RecordRequest
         {
             RecordTypeId = type.Id,
-            DateStarted = RecordCompletionTime.RecordTime(DateTime.Today),
+            DateStarted = dateStarted,
             Values = [new RecordValueRequest { TagId = type.Fields[0].TagId, Value = "128" }]
         }, userId);
         context.ChangeTracker.Clear();
 
         var done = await reminders.Complete(reminder.Id, new ReminderCompleteRequest
         {
-            DoneAt = RecordCompletionTime.DoneAt(DateTime.Today),
+            DoneAt = doneAt,
             RecordId = record.Id
         }, userId);
 
-        Assert.True(done.IsDone);
+        return done.IsDone;
     }
 }
