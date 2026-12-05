@@ -4,6 +4,9 @@
     Referencing LogMyDay.App pulls in its BuildTailwindCSS target, which runs "npm run build".
     Pass -p:SkipBuildTailwindCSS=true to run these tests without npm on PATH:
       dotnet test LogMyDay.App.Tests\LogMyDay.App.Tests.csproj -p:SkipBuildTailwindCSS=true
+    The Tailwind class checks (Tailwind/TailwindClassTests.cs) read the stylesheet that build writes,
+    src/ui/dist/css/tailwind.css, and are skipped, with the reason, while it is missing or older
+    than the .razor files.
   -->
 
   <PropertyGroup>
