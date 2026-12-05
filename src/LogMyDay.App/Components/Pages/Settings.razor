@@ -16,62 +16,64 @@
 <div class="container-fluid py-4">
     @if (!_isAdmin)
     {
-        <div class="alert alert-danger">
-            <i class="fas fa-exclamation-circle me-2"></i>
-            Access denied. Only administrators can access this page.
+        <div class="alert alert-danger flex items-start gap-2">
+            <Icon Name="warning" Class="h-5 w-5 shrink-0" />
+            <div>Access denied. Only administrators can access this page.</div>
         </div>
     }
     else if (_loading)
     {
         <div class="text-center">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading settings...</span>
+            <div class="inline-block h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-primary-600 dark:border-slate-700 dark:border-t-primary-400" role="status">
+                <span class="sr-only">Loading settings...</span>
             </div>
         </div>
     }
     else if (_error is not null)
     {
-        <div class="alert alert-danger">
-            <i class="fas fa-exclamation-circle me-2"></i>
-            @_error
+        <div class="alert alert-danger flex items-start gap-2">
+            <Icon Name="warning" Class="h-5 w-5 shrink-0" />
+            <div>@_error</div>
         </div>
     }
     else
     {
         <div class="row">
-            <div class="col-lg-8 col-xl-6 mx-auto">
-                <h1 class="h3 mb-4">
-                    <i class="fas fa-cog me-2"></i>
+            <div class="mx-auto lg:w-2/3 xl:w-1/2">
+                <h1 class="mb-4 flex items-center gap-2 text-2xl font-semibold text-gray-900 dark:text-slate-100">
+                    <Icon Name="cog" Class="h-6 w-6" />
                     Application Settings
                 </h1>
 
                 @if (_successMessage is not null)
                 {
-                    <div class="alert alert-success alert-dismissible fade show">
-                        <i class="fas fa-check-circle me-2"></i>
-                        @_successMessage
-                        <button type="button" class="btn-close" @onclick="() => _successMessage = null"></button>
+                    <div class="alert alert-success mb-4 flex items-start gap-2">
+                        <Icon Name="check-circle" Class="h-5 w-5 shrink-0" />
+                        <div class="flex-1">@_successMessage</div>
+                        <button type="button" class="shrink-0 rounded-sm opacity-70 hover:opacity-100" aria-label="Dismiss" @onclick="() => _successMessage = null">
+                            <Icon Name="x" Class="h-4 w-4" />
+                        </button>
                     </div>
                 }
 
                 <div class="card shadow-xs">
-                    <div class="card-header bg-primary text-white">
-                        <h5 class="card-title mb-0">
-                            <i class="fas fa-robot me-2"></i>
+                    <div class="card-header">
+                        <h5 class="card-title mb-0 flex items-center gap-2">
+                            <Icon Name="sparkles" Class="h-5 w-5" />
                             AI Assistant Configuration
                         </h5>
                     </div>
                     <div class="card-body">
                         <form @onsubmit="SaveSettings" @onsubmit:preventDefault>
                             <div class="mb-3">
-                                <div class="form-check form-switch">
+                                <div class="flex items-center gap-2">
                                     <input class="form-check-input" type="checkbox" id="aiEnabled"
                                            @bind="_settings.Enabled" />
-                                    <label class="form-check-label" for="aiEnabled">
+                                    <label for="aiEnabled">
                                         <strong>Enable AI Assistant</strong>
                                     </label>
                                 </div>
-                                <small class="text-muted">When disabled, AI features will be hidden from all users.</small>
+                                <small class="text-gray-500 dark:text-slate-400">When disabled, AI features will be hidden from all users.</small>
                             </div>
 
                             <div class="mb-3">
@@ -81,7 +83,7 @@
                                 <input type="password" class="form-control" id="apiKey"
                                        @bind="_apiKeyInput"
                                        placeholder="@_currentSettings?.ApiKeyMasked" />
-                                <small class="text-muted">
+                                <small class="text-gray-500 dark:text-slate-400">
                                     OpenAI API key. Leave blank to keep existing key.
                                     Current: @(_currentSettings?.ApiKeyMasked ?? "Not set")
                                 </small>
@@ -105,30 +107,30 @@
                                     <option value="gpt-4">GPT-4</option>
                                     <option value="gpt-3.5-turbo">GPT-3.5 Turbo (Legacy)</option>
                                 </select>
-                                <small class="text-muted">Choose the OpenAI model for AI responses.</small>
+                                <small class="text-gray-500 dark:text-slate-400">Choose the OpenAI model for AI responses.</small>
                             </div>
 
-                            <div class="row">
-                                <div class="col-md-6 mb-3">
+                            <div class="grid gap-x-4 md:grid-cols-2">
+                                <div class="mb-3">
                                     <label for="maxTokens" class="form-label">
                                         <strong>Max Tokens</strong>
-                                        <span class="badge bg-secondary ms-2">@_settings.MaxTokens</span>
+                                        <span class="badge-secondary ms-2">@_settings.MaxTokens</span>
                                     </label>
-                                    <input type="range" class="form-range" id="maxTokens"
+                                    <input type="range" class="w-full accent-primary-600" id="maxTokens"
                                            min="256" max="4096" step="256"
                                            @bind="_settings.MaxTokens" />
-                                    <small class="text-muted">Maximum length of AI responses (256-4096).</small>
+                                    <small class="text-gray-500 dark:text-slate-400">Maximum length of AI responses (256-4096).</small>
                                 </div>
 
-                                <div class="col-md-6 mb-3">
+                                <div class="mb-3">
                                     <label for="temperature" class="form-label">
                                         <strong>Temperature</strong>
-                                        <span class="badge bg-secondary ms-2">@_settings.Temperature.ToString("F2")</span>
+                                        <span class="badge-secondary ms-2">@_settings.Temperature.ToString("F2")</span>
                                     </label>
-                                    <input type="range" class="form-range" id="temperature"
+                                    <input type="range" class="w-full accent-primary-600" id="temperature"
                                            min="0" max="2" step="0.1"
                                            @bind="_settings.Temperature" />
-                                    <small class="text-muted">Creativity level (0.0 = focused, 2.0 = creative).</small>
+                                    <small class="text-gray-500 dark:text-slate-400">Creativity level (0.0 = focused, 2.0 = creative).</small>
                                 </div>
                             </div>
 
@@ -139,25 +141,25 @@
                                 <input type="number" class="form-control" id="maxMessages"
                                        @bind="_settings.MaxConversationMessages"
                                        min="5" max="100" />
-                                <small class="text-muted">
+                                <small class="text-gray-500 dark:text-slate-400">
                                     Number of recent messages to keep in conversation history (5-100).
                                 </small>
                             </div>
 
-                            <div class="d-flex justify-content-between">
+                            <div class="flex justify-between">
                                 <button type="button" class="btn btn-secondary" @onclick="LoadSettings">
-                                    <i class="fas fa-undo me-2"></i>
+                                    <Icon Name="arrow-repeat" Class="me-2 h-4 w-4" />
                                     Reset
                                 </button>
                                 <button type="submit" class="btn btn-primary" disabled="@_saving">
                                     @if (_saving)
                                     {
-                                        <span class="spinner-border spinner-border-sm me-2"></span>
+                                        <span class="me-2 h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"></span>
                                         <text>Saving...</text>
                                     }
                                     else
                                     {
-                                        <i class="fas fa-save me-2"></i>
+                                        <Icon Name="save" Class="me-2 h-4 w-4" />
                                         <text>Save Settings</text>
                                     }
                                 </button>
@@ -166,9 +168,9 @@
                     </div>
                 </div>
 
-                <div class="alert alert-info mt-4">
-                    <i class="fas fa-info-circle me-2"></i>
-                    <strong>Note:</strong> Changes take effect immediately. All active AI assistant sessions will use the new configuration.
+                <div class="alert alert-info mt-4 flex items-start gap-2">
+                    <Icon Name="info" Class="h-5 w-5 shrink-0" />
+                    <div><strong>Note:</strong> Changes take effect immediately. All active AI assistant sessions will use the new configuration.</div>
                 </div>
             </div>
         </div>

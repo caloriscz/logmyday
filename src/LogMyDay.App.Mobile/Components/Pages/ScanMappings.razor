@@ -100,9 +100,11 @@
 @* Create/Edit Modal *@
 @if (showModal)
 {
-    <div class="modal fade" id="scanMappingModal" tabindex="-1" data-bs-backdrop="static">
-        <div class="modal-dialog modal-fullscreen-sm-down modal-dialog-centered">
-            <div class="modal-content bg-white dark:bg-gray-800 border-0 rounded-2xl overflow-hidden">
+    @* Not Bootstrap's .modal: src/ui hides that class for unconverted Bootstrap modals, so this dialog never showed.
+       Full screen on a phone, a centred dialog from sm up, as the Bootstrap classes intended. *@
+    <div id="scanMappingModal" class="fixed inset-0 z-60 flex items-center justify-center bg-gray-900/70 sm:p-4" tabindex="-1">
+        <div class="flex h-full w-full items-center justify-center sm:h-auto sm:max-w-lg">
+            <div class="relative flex h-full w-full flex-col overflow-hidden bg-white shadow-xl dark:bg-gray-800 sm:h-auto sm:max-h-[90vh] sm:rounded-2xl">
                 <div class="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-slate-700">
                     <div>
                         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">@(isEditing ? "Edit Mapping" : "Add Mapping")</h2>

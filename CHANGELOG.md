@@ -71,6 +71,7 @@ All notable changes to this project will be documented in this file. The format 
   - The Backup page's Danger Zone buttons read **Clear My Data** and **Delete My Data**. Before, they read "Clear All Data" and "Delete All Data", though only your own data is cleared.
   - On the web, completing a reminder or todo through its record form opens the form on your current time, in your time zone. Before, near midnight on a server in another time zone, it opened on the server's clock, another day than the panel's; once its time was edited, the record landed on that day and the completion was refused.
   - Web, Todos: the drag grip on each item and the check and x icons of the reminder's Yes/No dialog show. They were Bootstrap Icons, which the web app doesn't load; they now use the app's own icons. The activity form's backdrop lets the page show through again (grey at 75 %) instead of covering it solid grey.
+  - Pages still written with Bootstrap or Font Awesome classes, which neither app loads, use Tailwind: web Settings, and on the phone Users, Diagnostics and Scan Mappings, and the breathing tool. Their layout, spacing, hint text, spinners and icons show as intended; on the phone, Users shows the user cards only, not the desktop table as well. Scan Mappings' **Add** and **Edit** open their dialog: it was hidden by a rule meant for unconverted Bootstrap dialogs, so it never showed.
 
 ## v0.7.3 — 2026‑11‑26
 

@@ -8,8 +8,8 @@
 @inject ILogger<AdvancedBreathing> Logger
 
 <div class="container-fluid">
-    <div class="row justify-content-center">
-        <div class="col-12 col-lg-10">
+    <div class="flex justify-center">
+        <div class="w-full lg:w-5/6">
             <div class="app-breathing card" id="app-breathing">
                 <div class="breathing-layout">
                     <div class="breathing-header">
@@ -88,7 +88,7 @@
                                 @if (sessionTime.TotalSeconds > 0)
                                 {
                                     <div class="session-info">
-                                        <small class="text-muted">
+                                        <small class="text-gray-500 dark:text-slate-400">
                                             <strong>Session: </strong>@sessionTime.ToString("mm\\:ss")
                                             @if (totalCycles > 0)
                                             {
@@ -105,7 +105,7 @@
 
                             @if (!string.IsNullOrEmpty(statusMessage))
                             {
-                                <div class="alert alert-info mt-2 small">@statusMessage</div>
+                                <div class="alert alert-info mt-2 text-sm">@statusMessage</div>
                             }
                         </div>
                     }
