@@ -24,7 +24,7 @@ Scopes:
 | **Read-only** | List and read everything you own, run summaries and exports. Write tools are not even listed. |
 | **Read-write** | Everything above, plus create, update, complete, skip and delete. Admin tools additionally require your account to be an admin. |
 
-Keys can be revoked from the same panel at any time; a revoked or expired key gets `401` on its next call. You can hold up to 20 active keys. Keys authenticate the MCP endpoint only — the REST API and the mobile app keep using your password.
+Keys can be revoked from the same panel at any time; a revoked or expired key gets `401` on its next call. You can hold up to 20 active keys. Keys are made for the MCP endpoint, and the REST API accepts them too, with the same scope: a read-only key gets `403` on any REST request that changes data. Signing in to the web and mobile apps still uses your password, and the REST endpoints for passwords, keys, imports, restores and database files refuse keys. [Users](users.md#api-keys-for-agents) lists what a key may do.
 
 ## 2. Connect an agent
 
