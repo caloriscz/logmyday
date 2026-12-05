@@ -2,6 +2,7 @@
 @using LogMyDay.Domain.Enums
 @using LogMyDay.Shared.DTOs
 @using LogMyDay.Shared.Interfaces
+@using LogMyDay.UI.Services
 @using Refit
 @implements IDisposable
 
@@ -9,6 +10,7 @@
 @inject LogMyDay.UI.Services.SaveNotices SaveNotices
 @inject IActivityApi ActivityApi
 @inject IRecordApi RecordApi
+@inject LogMyDay.App.Services.IUserPreferencesService UserPreferencesService
 @inject IJSRuntime JS
 @inject ILogger<TodoListsPanel> Logger
 
@@ -74,7 +76,7 @@ else
     <div class="@(IsReminderHomepageMode ? "flex flex-col gap-6" : "todo-list-grid grid gap-6 sm:grid-cols-2 2xl:grid-cols-3")">
         @foreach (var list in _lists)
         {
-            var effectiveDate = SelectedDate?.Date ?? DateTime.Today;
+            var effectiveDate = EffectiveDate;
             var listId = list.Id;
             var filteredItems = list.Items
                 .Where(i => !i.IsDone && !i.IsSkipped && (i.StartDate == null || i.StartDate.Value.Date <= effectiveDate))
@@ -411,7 +413,7 @@ else
                 {
                     var flatList = pair.List;
                     var flatItem = pair.Item;
-                    var flatToday = DateTime.Today;
+                    var flatToday = UserClock.Today(_timeZone);
                     var isOverdue = flatItem.DueDate.HasValue && flatItem.DueDate.Value.Date < flatToday;
                     <div @key="flatItem.Id" class="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
                         <input type="checkbox"
@@ -741,7 +743,7 @@ else
                                 </label>
                                 <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-slate-300 cursor-pointer">
                                     <input type="radio" class="text-primary-600" checked="@(!_monitorUseDaysBack)"
-                                           @onchange="() => { _monitorUseDaysBack = false; _itemForm.MonitorDaysBack = null; _itemForm.MonitorFromDate = DateOnly.FromDateTime(DateTime.Today); }" />
+                                           @onchange="() => { _monitorUseDaysBack = false; _itemForm.MonitorDaysBack = null; _itemForm.MonitorFromDate = DateOnly.FromDateTime(UserClock.Today(_timeZone)); }" />
                                     Date range
                                 </label>
                             </div>
@@ -953,6 +955,11 @@ else
 
     private DateTime? _prevSelectedDate;
 
+    // "Today" and a completion's noon are the user's, in the user's time zone, not the server's.
+    private TimeZoneInfo _timeZone = TimeZoneInfo.Local;
+
+    private DateTime EffectiveDate => SelectedDate?.Date ?? UserClock.Today(_timeZone);
+
     private enum TodoViewMode { ListsView, FlatView }
     private TodoViewMode _viewMode = TodoViewMode.ListsView;
 
@@ -972,13 +979,13 @@ else
 
     private bool IsReminderHomepageMode => HomepageOnly && FilterType == TodoListType.Reminder;
 
-    private static bool IsOutsideMonitoringWindow(TodoItemResponse item, DateTime date)
+    private bool IsOutsideMonitoringWindow(TodoItemResponse item, DateTime date)
     {
         var d = DateOnly.FromDateTime(date);
 
         if (item.MonitorDaysBack.HasValue)
         {
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(UserClock.Today(_timeZone));
             var windowStart = today.AddDays(-item.MonitorDaysBack.Value);
             return d < windowStart || d > today;
         }
@@ -996,7 +1003,7 @@ else
         get
         {
             if (_lists == null) return Array.Empty<(TodoListResponse, TodoItemResponse)>();
-            var effectiveDate = SelectedDate?.Date ?? DateTime.Today;
+            var effectiveDate = EffectiveDate;
             return _lists
                 .SelectMany(l => l.Items
                     .Where(i => !i.IsDone && !i.IsSkipped && (i.StartDate == null || i.StartDate.Value.Date <= effectiveDate))
@@ -1066,6 +1073,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         _prevSelectedDate = SelectedDate;
+        await LoadTimeZoneAsync();
         await LoadDataAsync();
         _refreshTimer = new System.Threading.Timer(
             async _ => await InvokeAsync(async () =>
@@ -1094,6 +1102,18 @@ else
     {
         _refreshTimer?.Dispose();
         _selfReference?.Dispose();
+    }
+
+    private async Task LoadTimeZoneAsync()
+    {
+        try
+        {
+            _timeZone = (await UserPreferencesService.GetAsync()).TimeZone;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load user preferences, using the server's time zone");
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1182,7 +1202,7 @@ else
             return;
         }
 
-        var today = DateTime.Today;
+        var today = UserClock.Today(_timeZone);
         var items = _lists
             .SelectMany(l => l.Items)
             .Where(i => !i.IsDone && !i.IsSkipped && i.NotifyAt.HasValue && (i.StartDate == null || i.StartDate.Value.Date <= today))
@@ -1762,7 +1782,7 @@ else
             return;
         }
 
-        var today = DateTime.Today;
+        var today = UserClock.Today(_timeZone);
         var ordered = list.Items
             .Where(i => !i.IsDone && (i.StartDate == null || i.StartDate.Value.Date <= today))
             .OrderBy(i => i.DisplayOrder)
@@ -1827,7 +1847,7 @@ else
             return;
         }
 
-        var today = DateTime.Today;
+        var today = UserClock.Today(_timeZone);
         var ordered = list.Items
             .Where(i => !i.IsDone && (i.StartDate == null || i.StartDate.Value.Date <= today))
             .OrderBy(i => i.DisplayOrder)
@@ -1903,8 +1923,7 @@ else
         return TimeOnly.TryParse(value, out var t) ? t : null;
     }
 
-    private DateTime EffectiveDoneAt() =>
-        DateTime.SpecifyKind((SelectedDate?.Date ?? DateTime.Today).AddHours(12), DateTimeKind.Local).ToUniversalTime();
+    private DateTime EffectiveDoneAt() => UserClock.NoonUtc(EffectiveDate, _timeZone);
 
     // Record types: a list's item on one completes through its record form, done when the record is
     // saved; closing the form leaves it open.
@@ -1932,7 +1951,7 @@ else
 
     private bool IsRecordType(int? tagId) => tagId is int id && _recordTypes.Any(t => t.Id == id);
 
-    private DateTime RecordTime() => LogMyDay.UI.Services.RecordCompletionTime.RecordTime(SelectedDate?.Date ?? DateTime.Today);
+    private DateTime RecordTime() => RecordCompletionTime.RecordTime(EffectiveDate, _timeZone);
 
     private async Task CompleteWithRecord(RecordResponse? record)
     {
@@ -1945,7 +1964,7 @@ else
 
         try
         {
-            var doneAt = LogMyDay.UI.Services.RecordCompletionTime.DoneAt(SelectedDate?.Date ?? DateTime.Today);
+            var doneAt = RecordCompletionTime.DoneAt(EffectiveDate, _timeZone);
             var updated = await TodoApi.CompleteItem(item.Id, new TodoItemCompleteRequest { DoneAt = doneAt, RecordId = record.Id });
             SaveNotices.Show(null, updated.Reminders);
             UpdateItemInList(updated);
