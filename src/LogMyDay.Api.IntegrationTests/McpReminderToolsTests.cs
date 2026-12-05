@@ -172,4 +172,62 @@ public class McpReminderToolsTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Equal(McpErrorMapper.NotFound, ErrorCode(await client.CallAsync("get_reminder", new { reminderId = a })));
         Assert.Equal(McpErrorMapper.NotFound, ErrorCode(await client.CallAsync("delete_reminder", new { reminderId = a })));
     }
+
+    [Fact]
+    public async Task RecordDefaults_ArePreFilledByFieldName_CheckedKeptReplacedAndCleared()
+    {
+        await using var client = await WriteClient();
+        static string[] Defaults(JsonElement reminder) =>
+            reminder.TryGetProperty("recordDefaults", out var values)
+                ? values.EnumerateArray().Select(v => $"{v.GetProperty("fieldName").GetString()}={v.GetProperty("value").GetString()}").ToArray()
+                : [];
+
+        var typeId = Ok(await client.CallAsync("create_record_type", new
+        {
+            name = Unique("Pressure"),
+            fields = new object[]
+            {
+                new { name = "Systolic", inputTypeId = InputTypeIds.Integer },
+                new { name = "Pulse", inputTypeId = InputTypeIds.Integer },
+                new { name = "Rested", inputTypeId = InputTypeIds.Boolean }
+            }
+        })).GetProperty("id").GetInt32();
+
+        var created = Ok(await client.CallAsync("create_reminder", new
+        {
+            title = Unique("Measure"),
+            completionTagId = typeId,
+            recordDefaults = new object[] { new { field = "rested", value = (object)true }, new { field = "Pulse", value = (object)70 } }
+        }));
+        Assert.Equal(["Pulse=70", "Rested=true"], Defaults(created));
+        var reminderId = created.GetProperty("id").GetInt32();
+
+        // Left out, they are kept; given, they replace the current ones; [] clears them.
+        Assert.Equal(["Pulse=70", "Rested=true"], Defaults(Ok(await client.CallAsync("update_reminder", new { reminderId, notes = "morning" }))));
+        Assert.Equal(["Systolic=130"], Defaults(Ok(await client.CallAsync("update_reminder", new
+        {
+            reminderId,
+            recordDefaults = new object[] { new { field = "Systolic", value = (object)"130" } }
+        }))));
+        Assert.Empty(Defaults(Ok(await client.CallAsync("update_reminder", new { reminderId, recordDefaults = Array.Empty<object>() }))));
+
+        // A value that doesn't fit, a field the type lacks, or a target that isn't a record type is refused.
+        Assert.Equal(McpErrorMapper.Invalid, ErrorCode(await client.CallAsync("update_reminder", new
+        {
+            reminderId,
+            recordDefaults = new object[] { new { field = "Pulse", value = (object)"high" } }
+        })));
+        Assert.Equal(McpErrorMapper.Invalid, ErrorCode(await client.CallAsync("update_reminder", new
+        {
+            reminderId,
+            recordDefaults = new object[] { new { field = "Weight", value = (object)80 } }
+        })));
+        var tagId = await CreateTag(client, "Plain");
+        Assert.Equal(McpErrorMapper.Invalid, ErrorCode(await client.CallAsync("create_reminder", new
+        {
+            title = Unique("Plain"),
+            completionTagId = tagId,
+            recordDefaults = new object[] { new { field = "Pulse", value = (object)70 } }
+        })));
+    }
 }

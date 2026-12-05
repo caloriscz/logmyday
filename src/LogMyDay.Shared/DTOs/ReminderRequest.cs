@@ -26,4 +26,10 @@ public class ReminderRequest
     public int? CompletionTagId { get; set; }
 
     public bool AllowUnfilled { get; set; }
+
+    /// <summary>For a reminder on a record type: the values its record form starts with, one per
+    /// field; fields left out start with their own default. Null keeps the stored ones (a client
+    /// that doesn't know them), an empty list clears them. Changing the completion target to another
+    /// tag or record type drops them.</summary>
+    public List<RecordFieldDefault>? RecordDefaults { get; set; }
 }

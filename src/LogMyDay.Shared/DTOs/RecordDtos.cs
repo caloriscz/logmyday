@@ -42,6 +42,20 @@ public class RecordResponse
     public List<TriggeredReminder>? Reminders { get; set; }
 }
 
+/// <summary>A value that a reminder on a record type pre-fills in the record form it opens, for one
+/// field. It overrides the field's own default, and the user can change it before saving.</summary>
+public class RecordFieldDefault
+{
+    /// <summary>The field's tag.</summary>
+    public int TagId { get; set; }
+
+    /// <summary>The field's name in its record type; filled in responses, ignored in requests.</summary>
+    public string? FieldName { get; set; }
+
+    /// <summary>The value, encoded as for an activity of the field's type.</summary>
+    public string? Value { get; set; }
+}
+
 public class RecordValueResponse
 {
     public int ActivityId { get; set; }

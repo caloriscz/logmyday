@@ -4,12 +4,15 @@
 @* One record: its time and a value per field. Values are kept as the API stores them (invariant
    numbers, true/false, yyyy-MM-dd, HH:mm, an option's value); an empty value is not saved. *@
 <div class="space-y-4">
-    <div class="space-y-1">
-        <label class="@LabelClass" for="@($"{IdPrefix}-time")">Time</label>
-        <input id="@($"{IdPrefix}-time")" type="datetime-local" class="@InputClass"
-               value="@DateStarted.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)"
-               @onchange="OnTimeChanged" disabled="@Disabled" />
-    </div>
+    @if (ShowTime)
+    {
+        <div class="space-y-1">
+            <label class="@LabelClass" for="@($"{IdPrefix}-time")">Time</label>
+            <input id="@($"{IdPrefix}-time")" type="datetime-local" class="@InputClass"
+                   value="@DateStarted.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)"
+                   @onchange="OnTimeChanged" disabled="@Disabled" />
+        </div>
+    }
 
     @foreach (var field in Type.Fields.OrderBy(f => f.Order))
     {
@@ -90,6 +93,9 @@
     [Parameter] public EventCallback OnChange { get; set; }
     [Parameter] public IEnumerable<TagOptionListResponse>? OptionLists { get; set; }
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>False for values without a moment, such as a reminder's pre-filled values.</summary>
+    [Parameter] public bool ShowTime { get; set; } = true;
     [Parameter] public string IdPrefix { get; set; } = "record";
     [Parameter] public string LabelClass { get; set; } = "block text-sm font-medium text-gray-700 dark:text-slate-200";
     [Parameter] public string InputClass { get; set; } = "block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-xs focus:border-primary-500 focus:outline-hidden focus:ring-2 focus:ring-primary-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100";

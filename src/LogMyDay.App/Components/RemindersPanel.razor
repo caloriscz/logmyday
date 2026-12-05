@@ -154,6 +154,17 @@
                             <RecordTypeOptions RecordTypes="_recordTypes" />
                         </select>
                     </div>
+                    @if (_itemForm.CompletionTagId is int _prefillTypeId && _recordTypes.FirstOrDefault(t => t.Id == _prefillTypeId) is { } _prefillType)
+                    {
+                        <div class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-slate-700">
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-slate-400">Pre-filled values</p>
+                                <p class="mt-1 text-xs text-gray-500 dark:text-slate-400">The record form this reminder opens starts with these. Fields left empty start with their own default.</p>
+                            </div>
+                            <RecordForm Type="_prefillType" Values="_recordDefaults" OptionLists="_recordOptionLists" ShowTime="false"
+                                        Disabled="_isBusy" IdPrefix="reminder-prefill" />
+                        </div>
+                    }
                     @if (_itemForm.CompletionTagId.HasValue && _allTags?.FirstOrDefault(t => t.Id == _itemForm.CompletionTagId.Value) is { } _editTag && _editTag.InputTypeId.HasValue)
                     {
                         var _editTagInputTypeId = _editTag.InputTypeId;
@@ -327,7 +338,7 @@
 
 @if (_recordFor != null)
 {
-    <RecordModal RecordTypes="_recordTypes" OptionLists="_recordOptionLists" RecordTypeId="_recordFor.CompletionTagId" DefaultTime="RecordTime()"
+    <RecordModal RecordTypes="_recordTypes" OptionLists="_recordOptionLists" RecordTypeId="_recordFor.CompletionTagId" RecordDefaults="_recordFor.RecordDefaults" DefaultTime="RecordTime()"
                  OnSaved="CompleteWithRecord" OnCanceled="() => _recordFor = null" />
 }
 
@@ -360,6 +371,9 @@
     private bool? _booleanBoolValue;
     private int? _editIntValue;
     private ReminderRequest _itemForm = new() { Title = string.Empty };
+
+    // The reminder's pre-filled record values by field tag id, for a record type completion target.
+    private Dictionary<int, string?> _recordDefaults = new();
 
     private bool _showQuickModal;
     private ReminderResponse? _quickItem;
@@ -458,6 +472,7 @@
         _booleanBoolValue = null;
         _editIntValue = null;
         _itemForm = new ReminderRequest { Title = string.Empty, MonitorFromDate = DateOnly.FromDateTime(UserClock.Today(_timeZone)) };
+        _recordDefaults = new();
         _itemModalError = null;
         _showItemModal = true;
     }
@@ -479,6 +494,7 @@
             CompletionTagId = item.CompletionTagId,
             AllowUnfilled = item.AllowUnfilled
         };
+        _recordDefaults = (item.RecordDefaults ?? []).ToDictionary(d => d.TagId, d => d.Value);
         _itemModalError = null;
         _booleanBoolValue = item.Notes switch { "true" => true, "false" => false, _ => null };
         _editIntValue = !string.IsNullOrWhiteSpace(item.Notes) && int.TryParse(item.Notes, out var parsedInt) ? parsedInt : null;
@@ -509,6 +525,15 @@
 
             if (isBoolean) _itemForm.Notes = _booleanBoolValue.HasValue ? (_booleanBoolValue.Value ? "true" : "false") : null;
             else if (isStarScore) _itemForm.Notes = _editIntValue?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            // Only the fields of the record type selected now; values typed for another type are dropped.
+            var prefillType = _recordTypes.FirstOrDefault(t => t.Id == _itemForm.CompletionTagId);
+            _itemForm.RecordDefaults = prefillType == null
+                ? []
+                : prefillType.Fields
+                    .Where(f => !string.IsNullOrWhiteSpace(_recordDefaults.GetValueOrDefault(f.TagId)))
+                    .Select(f => new RecordFieldDefault { TagId = f.TagId, Value = _recordDefaults[f.TagId] })
+                    .ToList();
 
             if (_isEditingItem)
             {

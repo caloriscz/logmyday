@@ -147,14 +147,19 @@ public class RecordTypeService : IRecordTypeService
             ApplyField(tag, type, fields[i], i, inputTypes[fields[i].TypeId]);
         }
 
+        var droppedDefaults = await DropReminderDefaultsThatNoLongerFit(type, removedIds);
+
         await _context.SaveChangesAsync();
         await CommitIfOwned(transaction);
 
         var removedText = removed.Count > 0
             ? $"; removed {string.Join(", ", removed.Select(f => $"'{RecordFieldValues.FieldName(name, f.TagName)}'"))} with {removedValues} value(s)"
             : string.Empty;
+        var droppedText = droppedDefaults.Count > 0
+            ? $"; dropped pre-filled values of reminders that no longer fit: {string.Join("; ", droppedDefaults)}"
+            : string.Empty;
         await _eventLogService.Log(userId, EventLogLevel.Info,
-            $"Record type '{type.TagName}' updated: fields {string.Join(", ", fields.Select(f => $"'{f.Name}'"))}{removedText}");
+            $"Record type '{type.TagName}' updated: fields {string.Join(", ", fields.Select(f => $"'{f.Name}'"))}{removedText}{droppedText}");
 
         return await GetById(type.Id, userId);
     }
@@ -348,6 +353,46 @@ public class RecordTypeService : IRecordTypeService
         tag.GroupId = type.GroupId;
         tag.RecordType = type;
         tag.RecordFieldOrder = order;
+    }
+
+    // A reminder's pre-filled value is checked against its field as it is now (type, option list,
+    // range). One that no longer fits is dropped, so the reminder's form starts with the field's own
+    // default instead of a value it can't save. A removed field's values go with its tag (cascade).
+    private async Task<List<string>> DropReminderDefaultsThatNoLongerFit(Tag type, List<int> removedIds)
+    {
+        var kept = type.RecordFields.Where(f => f.Id > 0 && !removedIds.Contains(f.Id)).ToList();
+        var fieldIds = kept.Select(f => f.Id).ToList();
+        var defaults = await _context.ReminderFieldDefaults
+            .Include(d => d.Reminder)
+            .Where(d => fieldIds.Contains(d.FieldTagId))
+            .ToListAsync();
+        if (defaults.Count == 0)
+        {
+            return [];
+        }
+
+        var listIds = kept.Where(f => f.OptionListId != null).Select(f => f.OptionListId!.Value).Distinct().ToList();
+        var options = (await _context.TagOptions.Where(o => listIds.Contains(o.OptionListId)).ToListAsync())
+            .ToLookup(o => o.OptionListId);
+
+        var dropped = new List<string>();
+        foreach (var value in defaults)
+        {
+            var field = kept.First(f => f.Id == value.FieldTagId);
+            var fieldOptions = field.OptionListId is int listId ? options[listId].ToList() : null;
+            var (stored, problem) = RecordFieldValues.Check(field, RecordFieldValues.FieldName(type.TagName, field.TagName), value.Value, fieldOptions);
+            if (stored == null)
+            {
+                _context.ReminderFieldDefaults.Remove(value);
+                dropped.Add($"'{value.Reminder?.Title}': {problem}");
+            }
+            else
+            {
+                value.Value = stored;
+            }
+        }
+
+        return dropped;
     }
 
     private static (double? MinValue, double? MaxValue) Limits(RecordFieldRequest field, InputType inputType)

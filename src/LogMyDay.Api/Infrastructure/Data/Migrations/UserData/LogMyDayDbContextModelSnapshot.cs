@@ -536,6 +536,36 @@ namespace LogMyDay.Api.Infrastructure.Data.Migrations.UserData
                     b.ToTable("LogMyDay_ReminderDays", (string)null);
                 });
 
+            modelBuilder.Entity("LogMyDay.Domain.Entities.ReminderFieldDefault", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FieldTagId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ReminderId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FieldTagId");
+
+                    b.HasIndex("ReminderId", "FieldTagId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_LogMyDay_ReminderFieldDefaults_ReminderId_FieldTagId");
+
+                    b.ToTable("LogMyDay_ReminderFieldDefaults", (string)null);
+                });
+
             modelBuilder.Entity("LogMyDay.Domain.Entities.ScanMapping", b =>
                 {
                     b.Property<int>("Id")
@@ -1269,6 +1299,25 @@ namespace LogMyDay.Api.Infrastructure.Data.Migrations.UserData
                     b.Navigation("Reminder");
                 });
 
+            modelBuilder.Entity("LogMyDay.Domain.Entities.ReminderFieldDefault", b =>
+                {
+                    b.HasOne("LogMyDay.Domain.Entities.Tag", "FieldTag")
+                        .WithMany()
+                        .HasForeignKey("FieldTagId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LogMyDay.Domain.Entities.Reminder", "Reminder")
+                        .WithMany("FieldDefaults")
+                        .HasForeignKey("ReminderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FieldTag");
+
+                    b.Navigation("Reminder");
+                });
+
             modelBuilder.Entity("LogMyDay.Domain.Entities.ScanMapping", b =>
                 {
                     b.HasOne("LogMyDay.Domain.Entities.Tag", "Tag")
@@ -1488,6 +1537,8 @@ namespace LogMyDay.Api.Infrastructure.Data.Migrations.UserData
             modelBuilder.Entity("LogMyDay.Domain.Entities.Reminder", b =>
                 {
                     b.Navigation("Days");
+
+                    b.Navigation("FieldDefaults");
                 });
 
             modelBuilder.Entity("LogMyDay.Domain.Entities.Tag", b =>

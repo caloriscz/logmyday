@@ -7,7 +7,8 @@
 @inject ILogger<RecordEditor> Logger
 
 @* Logs a new record or edits one: the record type (new records only), the time and a value per
-   field. A new record starts with its fields' defaults (RecordPrefill). Saving writes all values
+   field. A new record starts with the opening reminder's values, else its fields' defaults
+   (RecordPrefill). Saving writes all values
    together; deleting asks once and removes the whole record. *@
 <form @onsubmit="Save" @onsubmit:preventDefault class="space-y-5">
     @if (isLoading)
@@ -91,6 +92,10 @@
     /// <summary>For a new record: its record type, which then cannot be changed in the form.</summary>
     [Parameter] public int? RecordTypeId { get; set; }
 
+    /// <summary>For a new record of <see cref="RecordTypeId"/>: the values the reminder that opened
+    /// the form pre-fills; they override the fields' defaults.</summary>
+    [Parameter] public IReadOnlyCollection<RecordFieldDefault>? RecordDefaults { get; set; }
+
     /// <summary>Open with the delete confirmation showing.</summary>
     [Parameter] public bool StartWithDeleteConfirmation { get; set; }
 
@@ -125,7 +130,7 @@
                     error = "This record type was not found. Reload the page and try again.";
                 }
 
-                values = type == null ? new Dictionary<int, string?>() : RecordPrefill.NewRecord(type);
+                values = type == null ? new Dictionary<int, string?>() : RecordPrefill.NewRecord(type, RecordTypeId == null ? null : RecordDefaults);
                 await UseTheDaysRecord();
             }
 

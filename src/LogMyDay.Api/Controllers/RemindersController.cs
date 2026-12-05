@@ -48,6 +48,7 @@ public class RemindersController : BaseApiController
             return Created(string.Empty, item);
         }
         catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
     }
 
@@ -61,6 +62,7 @@ public class RemindersController : BaseApiController
             return NoContent();
         }
         catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
     }
 

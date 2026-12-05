@@ -1010,9 +1010,19 @@ public class BackupService : IBackupService
                         IsSkipped = d.IsSkipped,
                         SkippedAt = d.SkippedAt,
                         CompletionValue = d.CompletionValue
-                    }).ToList()
+                    }).ToList(),
+                    RecordDefaults = i.FieldDefaults
+                        .OrderBy(d => d.FieldTag!.RecordFieldOrder)
+                        .Select(d => new ReminderRecordDefaultBackup { Field = d.FieldTag!.TagName, Value = d.Value })
+                        .ToList()
                 })
                 .ToListAsync();
+
+            // A field travels by its name within its record type, as the record types' fields do.
+            foreach (var reminder in reminders.Where(r => r.CompletionIsRecordType && r.CompletionTagName != null))
+            {
+                reminder.RecordDefaults.ForEach(d => d.Field = RecordFieldValues.FieldName(reminder.CompletionTagName!, d.Field));
+            }
 
             var colorSchemes = await ExportColorSchemes(userId);
             var tagRules = await ExportTagRulesAsync(userId);
@@ -1998,6 +2008,26 @@ public class BackupService : IBackupService
                 completionTagId = lookedUpId;
             }
 
+            // Pre-filled values name their fields within the record type restored before.
+            var fieldDefaults = new List<ReminderFieldDefault>();
+            if (item.CompletionIsRecordType && completionTagId is int recordTypeId && item.RecordDefaults.Count > 0)
+            {
+                var fields = await _context.Tags
+                    .Where(t => t.RecordTypeId == recordTypeId)
+                    .ToDictionaryAsync(t => t.TagName, t => t.Id);
+                foreach (var value in item.RecordDefaults)
+                {
+                    if (fields.TryGetValue(RecordFieldValues.TagName(item.CompletionTagName!, value.Field), out var fieldId))
+                    {
+                        fieldDefaults.Add(new ReminderFieldDefault { UserId = userId ?? Guid.Empty, FieldTagId = fieldId, Value = value.Value });
+                    }
+                    else
+                    {
+                        result.Warnings.Add($"Reminder '{item.Title}': the pre-filled field '{value.Field}' is not in record type '{item.CompletionTagName}'; it was left out.");
+                    }
+                }
+            }
+
             var itemEntity = new Reminder
             {
                 UserId = userId ?? Guid.Empty,
@@ -2024,7 +2054,8 @@ public class BackupService : IBackupService
                     IsSkipped = d.IsSkipped,
                     SkippedAt = d.SkippedAt,
                     CompletionValue = d.CompletionValue
-                }).ToList()
+                }).ToList(),
+                FieldDefaults = fieldDefaults
             };
 
             _context.Reminders.Add(itemEntity);
