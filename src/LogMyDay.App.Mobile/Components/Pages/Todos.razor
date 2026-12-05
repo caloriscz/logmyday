@@ -4,6 +4,7 @@
 @using LogMyDay.Shared.DTOs
 @using LogMyDay.Shared.Interfaces
 @using LogMyDay.App.Mobile.Services
+@using LogMyDay.UI.Services
 @using Refit
 @implements IDisposable
 @inject ITodoApi TodoApi
@@ -49,15 +50,15 @@
             var today = DateTime.Today;
             var selectedList = _lists.FirstOrDefault(l => l.Id == _selectedListId) ?? _lists[0];
             var listId = selectedList.Id;
-            var filteredItems = selectedList.Items
-                .Where(i => !i.IsDone && !i.IsSkipped && (i.StartDate == null || i.StartDate.Value.Date <= today));
-            var activeItems = selectedList.ListType == TodoListType.Reminder
-                ? filteredItems.OrderBy(i => i.NotifyAt ?? TimeOnly.MaxValue).ThenBy(i => i.DisplayOrder).ThenBy(i => i.DateCreated).ToList()
-                : filteredItems.OrderBy(i => i.DisplayOrder).ThenBy(i => i.DueDate ?? DateTime.MaxValue).ThenBy(i => i.DateCreated).ToList();
+            // A search looks in every list; without one, the filters narrow the selected list.
+            var isSearching = _filter.HasSearch;
+            var activeRows = (isSearching ? _lists : [selectedList])
+                .SelectMany(l => OpenItems(l, today).Select(i => (List: l, Item: i)))
+                .ToList();
             var doneItems = selectedList.Items.Where(i => i.IsDone).ToList();
             var skippedItems = selectedList.Items.Where(i => i.IsSkipped).ToList();
-            var showDoneForThis = _showDonePerList.Contains(listId);
-            var showSkippedForThis = _showSkippedPerList.Contains(listId);
+            var showDoneForThis = !isSearching && _showDonePerList.Contains(listId);
+            var showSkippedForThis = !isSearching && _showSkippedPerList.Contains(listId);
 
             @* Row 1: list selector (left) + New list (right) *@
             <div class="mb-3 flex items-center gap-3">
@@ -76,11 +77,53 @@
                 </button>
             </div>
 
+            @* Search and filters: the selects apply on change, the search on Enter or Search. Kept on this phone. *@
+            <form class="mb-3 space-y-2" @onsubmit="ApplyFilter" @onsubmit:preventDefault>
+                <div class="flex items-center gap-2">
+                    <input type="search"
+                           class="min-w-0 flex-1 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                           placeholder="Search all lists"
+                           aria-label="Search to-dos"
+                           maxlength="@TodoFilter.MaxSearchLength"
+                           @bind="_searchInput" @bind:event="oninput" />
+                    <button type="submit" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors" title="Search">
+                        <i class="bi bi-search"></i>
+                        Search
+                    </button>
+                    @if (_filter.IsActive)
+                    {
+                        <button type="button" class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors" title="Clear search and filters" @onclick="ClearFilter">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    }
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+                        Start
+                        <select class="rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500" @bind="_startInput" @bind:after="ApplyFilter">
+                            <option value="@TodoStartFilter.Started">Started</option>
+                            <option value="@TodoStartFilter.NotStarted">Not started yet</option>
+                            <option value="@TodoStartFilter.AllOpen">All open</option>
+                        </select>
+                    </label>
+                    <label class="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-400">
+                        Due
+                        <select class="rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-base text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500" @bind="_dueInput" @bind:after="ApplyFilter">
+                            <option value="@TodoDueFilter.Any">Any due date</option>
+                            <option value="@TodoDueFilter.Overdue">Overdue</option>
+                            <option value="@TodoDueFilter.Today">Due today</option>
+                            <option value="@TodoDueFilter.Next7Days">Due in 7 days</option>
+                            <option value="@TodoDueFilter.NoDueDate">No due date</option>
+                        </select>
+                    </label>
+                </div>
+            </form>
+
             @* Row 2: count + show toggles (left) — edit / delete / Add (right) *@
             <div class="mb-2 flex items-center justify-between py-1">
                 <div class="flex items-center gap-3 min-w-0">
-                    <span class="text-sm text-gray-500 dark:text-gray-400">@activeItems.Count @(activeItems.Count == 1 ? "task" : "tasks")</span>
-                    @if (doneItems.Any())
+                    <span class="text-sm text-gray-500 dark:text-gray-400">@activeRows.Count @(activeRows.Count == 1 ? "task" : "tasks")@(isSearching ? " in all lists" : "")</span>
+                    @if (!isSearching && doneItems.Any())
                     {
                         <button type="button"
                                 class="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
@@ -88,7 +131,7 @@
                             @(showDoneForThis ? "Hide" : "Show") done (@doneItems.Count)
                         </button>
                     }
-                    @if (skippedItems.Any())
+                    @if (!isSearching && skippedItems.Any())
                     {
                         <button type="button"
                                 class="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
@@ -124,36 +167,36 @@
 
             @* Active items — reminder-style cards, no panel background *@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                @if (!activeItems.Any())
+                @if (!activeRows.Any())
                 {
-                    <p class="col-span-full py-8 text-center text-sm text-gray-400 dark:text-gray-500">No pending items.</p>
+                    <p class="col-span-full py-8 text-center text-sm text-gray-400 dark:text-gray-500">@(isSearching ? "No matches in any list." : _filter.IsActive ? "No matching items." : "No pending items.")</p>
                 }
                 else
                 {
-                    @foreach (var item in activeItems)
+                    @foreach (var (itemList, item) in activeRows)
                     {
                         var isOverdue = item.DueDate.HasValue && item.DueDate.Value < today;
                         var isCompleting = _completingItemId == item.Id;
                         var isDragging = _draggingItem?.Id == item.Id;
                         var isDragOver = _dragOverItem?.Id == item.Id && !isDragging;
                         <div @key="item.Id" class="rounded-xl border @(isOverdue ? "border-red-400 dark:border-red-500/50" : "border-gray-200 dark:border-gray-700") bg-gray-50 dark:bg-gray-700/50 p-4 flex items-center gap-3 @(isDragging ? "opacity-40" : "") @(isDragOver ? "ring-2 ring-primary-400" : "")"
-                             draggable="true"
-                             @ondragstart="() => { _draggingItem = item; _dragFromListId = listId; }"
+                             draggable="@(_filter.IsActive ? "false" : "true")"
+                             @ondragstart="() => { _draggingItem = item; _dragFromListId = itemList.Id; }"
                              @ondragover:preventDefault
                              @ondragover="() => _dragOverItem = item"
-                             @ondrop="() => OnDropItemAsync(item, listId)"
+                             @ondrop="() => OnDropItemAsync(item, itemList.Id)"
                              @ondragend="() => { _draggingItem = null; _dragOverItem = null; _dragFromListId = 0; _dragOverLastZoneListId = 0; }">
                             <button type="button"
                                     class="h-9 w-9 shrink-0 rounded-lg border-2 flex items-center justify-center transition-colors disabled:opacity-50 @(isCompleting ? "border-emerald-500 bg-emerald-500 text-white" : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-transparent active:border-emerald-500 active:bg-emerald-500 active:text-white")"
                                     title="Complete"
-                                    @onclick="() => CompleteItemAsync(item, selectedList)"
+                                    @onclick="() => CompleteItemAsync(item, itemList)"
                                     disabled="@_isBusy">
                                 <i class="bi bi-check-lg"></i>
                             </button>
                             <div class="flex-1 min-w-0">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="font-semibold text-sm text-gray-900 dark:text-gray-100">@item.Title</span>
-                                    @if (selectedList.ListType == TodoListType.Reminder && !string.IsNullOrWhiteSpace(item.Notes))
+                                    @if (itemList.ListType == TodoListType.Reminder && !string.IsNullOrWhiteSpace(item.Notes))
                                     {
                                         <span class="text-xs text-gray-500 dark:text-gray-400">@item.Notes</span>
                                     }
@@ -165,18 +208,26 @@
                                     {
                                         <span class="text-xs text-gray-400 dark:text-gray-500">due @item.DueDate.Value.ToString("MMM d")</span>
                                     }
+                                    @if (TodoFilter.IsNotStarted(item, today))
+                                    {
+                                        <span class="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">starts @item.StartDate!.Value.ToString("MMM d")</span>
+                                    }
+                                    @if (isSearching)
+                                    {
+                                        <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">@itemList.Name</span>
+                                    }
                                     @if (item.RecurrenceType != RecurrenceType.None)
                                     {
                                         <span class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"><i class="bi bi-arrow-repeat me-1"></i>@item.RecurrenceType</span>
                                     }
                                 </div>
-                                @if (selectedList.ListType != TodoListType.Reminder && !string.IsNullOrWhiteSpace(item.Notes))
+                                @if (itemList.ListType != TodoListType.Reminder && !string.IsNullOrWhiteSpace(item.Notes))
                                 {
                                     <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400 truncate">@item.Notes</p>
                                 }
                             </div>
                             <div class="flex items-center gap-3 shrink-0">
-                                @if (selectedList.ListType == TodoListType.Basic)
+                                @if (itemList.ListType == TodoListType.Basic)
                                 {
                                     <button type="button"
                                             class="flex flex-col items-center gap-0.5 @(_copiedItemId == item.Id ? "text-green-500" : "text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-200") transition-colors disabled:opacity-50"
@@ -752,6 +803,13 @@
     private const string SelectedListPrefKey = "TodosSelectedListId";
     private int? _selectedListId;
 
+    // Search and filters, kept on this phone as the selected list is.
+    private const string FilterPrefKey = "TodosFilter";
+    private TodoFilter _filter = TodoFilter.Default;
+    private string? _searchInput;
+    private TodoStartFilter _startInput = TodoStartFilter.Started;
+    private TodoDueFilter _dueInput = TodoDueFilter.Any;
+
     private System.Threading.Timer? _refreshTimer;
 
     // Stale-overwrite guard — see LoadDataAsync for usage.
@@ -792,6 +850,7 @@
     {
         var saved = Preferences.Get(SelectedListPrefKey, 0);
         _selectedListId = saved > 0 ? saved : null;
+        ShowFilter(TodoFilter.Parse(Preferences.Get(FilterPrefKey, string.Empty)));
         await LoadDataAsync();
         _refreshTimer = new System.Threading.Timer(
             async _ => await InvokeAsync(async () =>
@@ -864,6 +923,38 @@
             Logger.LogWarning(ex, "Unexpected error loading todo data");
             _loadError = "Could not load to-do lists. Please try again.";
         }
+    }
+
+    // ── Search and filters ──
+
+    /// <summary>A list's open items that pass the filter, in the list's order.</summary>
+    private IEnumerable<TodoItemResponse> OpenItems(TodoListResponse list, DateTime today)
+    {
+        var items = list.Items.Where(i => !i.IsDone && !i.IsSkipped && _filter.Matches(i, today));
+
+        return list.ListType == TodoListType.Reminder
+            ? items.OrderBy(i => i.NotifyAt ?? TimeOnly.MaxValue).ThenBy(i => i.DisplayOrder).ThenBy(i => i.DateCreated)
+            : items.OrderBy(i => i.DisplayOrder).ThenBy(i => i.DueDate ?? DateTime.MaxValue).ThenBy(i => i.DateCreated);
+    }
+
+    private void ApplyFilter()
+    {
+        _filter = TodoFilter.Create(_searchInput, _startInput, _dueInput);
+        Preferences.Set(FilterPrefKey, _filter.Serialize());
+    }
+
+    private void ClearFilter()
+    {
+        ShowFilter(TodoFilter.Default);
+        Preferences.Set(FilterPrefKey, _filter.Serialize());
+    }
+
+    private void ShowFilter(TodoFilter filter)
+    {
+        _filter = filter;
+        _searchInput = filter.Search;
+        _startInput = filter.Start;
+        _dueInput = filter.Due;
     }
 
     // ── List selection ──

@@ -48,6 +48,50 @@
     </div>
 </div>
 
+@if (!HomepageOnly && _lists is { Count: > 0 })
+{
+    @* Search and filters: the selects apply on change, the search on Enter or Search. Kept per browser. *@
+    <form class="mb-4 flex flex-wrap items-center gap-2" @onsubmit="ApplyFilterAsync" @onsubmit:preventDefault>
+        <input type="search"
+               class="min-w-0 flex-1 sm:max-w-xs rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 shadow-xs focus:border-transparent focus:outline-hidden focus:ring-2 focus:ring-primary-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+               placeholder="Search title or notes"
+               aria-label="Search to-dos"
+               maxlength="@TodoFilter.MaxSearchLength"
+               @bind="_searchInput" @bind:event="oninput" />
+        <button type="submit"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-xs transition-colors hover:bg-gray-50 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+            <Icon Name="search" Class="h-4 w-4" />
+            Search
+        </button>
+        <label class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-slate-400">
+            Start
+            <select class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 shadow-xs focus:border-transparent focus:outline-hidden focus:ring-2 focus:ring-primary-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" @bind="_startInput" @bind:after="ApplyFilterAsync">
+                <option value="@TodoStartFilter.Started">Started</option>
+                <option value="@TodoStartFilter.NotStarted">Not started yet</option>
+                <option value="@TodoStartFilter.AllOpen">All open</option>
+            </select>
+        </label>
+        <label class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-slate-400">
+            Due
+            <select class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 shadow-xs focus:border-transparent focus:outline-hidden focus:ring-2 focus:ring-primary-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" @bind="_dueInput" @bind:after="ApplyFilterAsync">
+                <option value="@TodoDueFilter.Any">Any due date</option>
+                <option value="@TodoDueFilter.Overdue">Overdue</option>
+                <option value="@TodoDueFilter.Today">Due today</option>
+                <option value="@TodoDueFilter.Next7Days">Due in 7 days</option>
+                <option value="@TodoDueFilter.NoDueDate">No due date</option>
+            </select>
+        </label>
+        @if (_filter.IsActive)
+        {
+            <button type="button"
+                    class="px-1 text-sm text-gray-500 underline hover:no-underline dark:text-slate-400"
+                    @onclick="ClearFilterAsync">
+                Clear
+            </button>
+        }
+    </form>
+}
+
 @if (_loadError != null)
 {
     <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/20 dark:text-rose-200">
@@ -79,7 +123,7 @@ else
             var effectiveDate = EffectiveDate;
             var listId = list.Id;
             var filteredItems = list.Items
-                .Where(i => !i.IsDone && !i.IsSkipped && (i.StartDate == null || i.StartDate.Value.Date <= effectiveDate))
+                .Where(i => !i.IsDone && !i.IsSkipped && _filter.Matches(i, effectiveDate))
                 .Where(i => !IsReminderHomepageMode || !IsOutsideMonitoringWindow(i, effectiveDate));
             var activeItems = list.ListType == TodoListType.Reminder
                 ? filteredItems.OrderBy(i => i.NotifyAt ?? TimeOnly.MaxValue).ThenBy(i => i.DisplayOrder).ThenBy(i => i.DateCreated).ToList()
@@ -139,7 +183,7 @@ else
                 <div class="@(IsReminderHomepageMode ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 p-4" : "flex-1 overflow-y-auto px-3 py-3 space-y-0.5")" style="@(IsReminderHomepageMode ? "" : "min-height: 480px;")">
                     @if (!activeItems.Any())
                     {
-                        <p class="py-8 text-center text-sm text-gray-400 dark:text-slate-500">No pending items.</p>
+                        <p class="py-8 text-center text-sm text-gray-400 dark:text-slate-500">@(_filter.IsActive ? "No matching items." : "No pending items.")</p>
                     }
                     else
                     {
@@ -206,13 +250,13 @@ else
                             else
                             {
                             <div @key="item.Id" class="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors @(isOverdue ? "border-l-2 border-rose-400" : "") @(isDragging ? "opacity-40" : "") @(isDragOver ? "ring-2 ring-primary-400 ring-inset" : "")"
-                                 draggable="true"
+                                 draggable="@(_filter.IsActive ? "false" : "true")"
                                  @ondragstart="() => { _draggingItem = item; _dragFromListId = listId; }"
                                  @ondragover:preventDefault
                                  @ondragover="() => _dragOverItem = item"
                                  @ondrop="() => OnDropItemAsync(item, listId)"
                                  @ondragend="() => { _draggingItem = null; _dragOverItem = null; _dragFromListId = 0; }">
-                                <i class="bi bi-grip-vertical mt-0.5 shrink-0 cursor-grab text-gray-300 dark:text-slate-600 select-none"></i>
+                                <i class="bi bi-grip-vertical mt-0.5 shrink-0 cursor-grab text-gray-300 dark:text-slate-600 select-none @(_filter.IsActive ? "invisible" : "")"></i>
                                 <input type="checkbox"
                                        class="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-800 dark:focus:ring-offset-slate-900 cursor-pointer"
                                        checked="@item.IsDone"
@@ -232,6 +276,10 @@ else
                                         @if (item.DueDate.HasValue && !isOverdue)
                                         {
                                             <span class="text-xs text-gray-400 dark:text-slate-500">due @item.DueDate.Value.ToString("MMM d")</span>
+                                        }
+                                        @if (TodoFilter.IsNotStarted(item, effectiveDate))
+                                        {
+                                            <span class="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">starts @item.StartDate!.Value.ToString("MMM d")</span>
                                         }
                                         @if (item.RecurrenceType != RecurrenceType.None)
                                         {
@@ -404,7 +452,7 @@ else
     {
         @if (!FlatItems.Any())
         {
-            <div class="py-8 text-center text-sm text-gray-400 dark:text-slate-500">No pending items.</div>
+            <div class="py-8 text-center text-sm text-gray-400 dark:text-slate-500">@(_filter.IsActive ? "No matching items." : "No pending items.")</div>
         }
         else
         {
@@ -431,6 +479,10 @@ else
                                 @if (flatItem.DueDate.HasValue && !isOverdue)
                                 {
                                     <span class="text-xs text-gray-400 dark:text-slate-500">due @flatItem.DueDate.Value.ToString("MMM d")</span>
+                                }
+                                @if (TodoFilter.IsNotStarted(flatItem, flatToday))
+                                {
+                                    <span class="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">starts @flatItem.StartDate!.Value.ToString("MMM d")</span>
                                 }
                                 @if (flatItem.RecurrenceType != RecurrenceType.None)
                                 {
@@ -959,6 +1011,13 @@ else
     private enum TodoViewMode { ListsView, FlatView }
     private TodoViewMode _viewMode = TodoViewMode.ListsView;
 
+    // Search and filters of the /todos page, kept per browser; Home's box always shows the default view.
+    private const string FilterStorageKey = "todos_filter";
+    private TodoFilter _filter = TodoFilter.Default;
+    private string? _searchInput;
+    private TodoStartFilter _startInput = TodoStartFilter.Started;
+    private TodoDueFilter _dueInput = TodoDueFilter.Any;
+
     private IList<TodoListResponse>? _lists;
     private IList<TagResponse>? _allTags;
     private string? _loadError;
@@ -1002,7 +1061,7 @@ else
             var effectiveDate = EffectiveDate;
             return _lists
                 .SelectMany(l => l.Items
-                    .Where(i => !i.IsDone && !i.IsSkipped && (i.StartDate == null || i.StartDate.Value.Date <= effectiveDate))
+                    .Where(i => !i.IsDone && !i.IsSkipped && _filter.Matches(i, effectiveDate))
                     .Select(i => (List: l, Item: i)))
                 .ToList();
         }
@@ -1117,12 +1176,75 @@ else
         if (firstRender)
         {
             await RequestNotificationPermissionAsync();
+
+            // localStorage is reachable only once the circuit is live, so the stored filter is
+            // applied after the first render (as InsightsCompare's setup is).
+            if (!HomepageOnly && await LoadFilterAsync())
+            {
+                StateHasChanged();
+            }
         }
 
         if (_notificationsNeedUpdate)
         {
             _notificationsNeedUpdate = false;
             await ScheduleNotificationsAsync();
+        }
+    }
+
+    // ── Search and filters ──
+
+    private async Task ApplyFilterAsync()
+    {
+        _filter = TodoFilter.Create(_searchInput, _startInput, _dueInput);
+        await SaveFilterAsync();
+    }
+
+    private async Task ClearFilterAsync()
+    {
+        ShowFilter(TodoFilter.Default);
+        await SaveFilterAsync();
+    }
+
+    private void ShowFilter(TodoFilter filter)
+    {
+        _filter = filter;
+        _searchInput = filter.Search;
+        _startInput = filter.Start;
+        _dueInput = filter.Due;
+    }
+
+    /// <summary>Applies the filter this browser keeps; returns whether it differs from the default.</summary>
+    private async Task<bool> LoadFilterAsync()
+    {
+        string? stored;
+
+        try
+        {
+            stored = await JS.InvokeAsync<string?>("localStorage.getItem", FilterStorageKey);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Could not read the stored todo filter");
+
+            return false;
+        }
+
+        ShowFilter(TodoFilter.Parse(stored));
+
+        return _filter.IsActive;
+    }
+
+    private async Task SaveFilterAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", FilterStorageKey, _filter.Serialize());
+        }
+        catch (Exception ex)
+        {
+            // Losing a preference write is not worth failing the page over.
+            Logger.LogDebug(ex, "Could not store the todo filter");
         }
     }
 
