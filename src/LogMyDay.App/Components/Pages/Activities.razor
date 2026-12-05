@@ -521,7 +521,9 @@
     OnCanceled="CloseActivityModal"
         OnError="OnError"
         ModalId="addActivityModal"
-    PreselectedDate="@GetPreselectedDate()" />
+    PreselectedDate="@GetPreselectedDate()"
+        ShownDay="@(displayType == "daily" ? selectedDate : null)"
+        OnGoToDay="GoToDay" />
 }
 
 @code {
@@ -1222,6 +1224,13 @@
     {
         errorMessage = error;
         await Task.CompletedTask;
+    }
+
+    // The form's "Go to <day> after saving". It reports its save next, and that loads the day.
+    private void GoToDay(DateTime day)
+    {
+        selectedDate = day.Date;
+        calendarMonth = new DateTime(day.Year, day.Month, 1);
     }
 
     // Get the preselected date for the AddActivityModal based on display mode and selected date

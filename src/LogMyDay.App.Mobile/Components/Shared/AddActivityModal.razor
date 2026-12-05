@@ -6,6 +6,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.JSInterop
 @using Microsoft.Extensions.Logging
+@using LogMyDay.UI.Services
 @inject LogMyDay.Shared.Interfaces.IActivityApi ActivityApi
 @inject IWebViewInterop WebView
 @inject ILogger<AddActivityModal> Logger
@@ -180,6 +181,16 @@
                         </div>
                     }
                     
+                    @if (OffersGoToDay)
+                    {
+                        <div class="mb-4 flex items-center">
+                            <input type="checkbox" @bind="goToSavedDay" class="w-4 h-4 text-primary-600 border-gray-300 dark:border-gray-600 rounded-sm focus:ring-primary-500" id="@($"{modalId}GoToDay")" />
+                            <label class="ml-2 text-sm text-gray-700 dark:text-gray-300" for="@($"{modalId}GoToDay")">
+                                @GoToDayOption.Label(Activity.DateStarted, DisplayCulture ?? CultureInfo.CurrentCulture)
+                            </label>
+                        </div>
+                    }
+
                     @if (!IsEditMode)
                     {
                         <div class="mb-4">
@@ -272,6 +283,29 @@
     /// the next day starts a new entry.</summary>
     [Parameter] public EventCallback<ActivityResponse> OnEditActivity { get; set; }
 
+    /// <summary>The day the page shows, when it shows one. With <see cref="OnGoToDay"/>, a form on another
+    /// day offers to go there after saving.</summary>
+    [Parameter] public DateTime? ShownDay { get; set; }
+
+    /// <summary>Moves the page to the day just saved, before the dialog reports the save.</summary>
+    [Parameter] public EventCallback<DateTime> OnGoToDay { get; set; }
+
+    // "Go to <day> after saving". The host reloads its page after every save, so the page follows each
+    // save at once, also with "Add another" and "Save & next day". The dialog can close by script alone,
+    // so the choice resets to ticked whenever the form is back on the page's day (as when it opens).
+    private bool goToSavedDay = true;
+
+    private bool OffersGoToDay => OnGoToDay.HasDelegate && GoToDayOption.IsOffered(ShownDay, Activity.DateStarted);
+
+    private Task GoToSavedDay()
+    {
+        var day = Activity.DateStarted.Date;
+
+        return goToSavedDay && OnGoToDay.HasDelegate && GoToDayOption.IsOffered(ShownDay, day)
+            ? OnGoToDay.InvokeAsync(day)
+            : Task.CompletedTask;
+    }
+
     private TagResponse? selectedTag;
     private TagOptionListResponse? selectedOptionList;
     private string? selectedOptionValue;
@@ -317,6 +351,7 @@
         var nextDay = Activity.DateStarted.AddDays(1);
         var nextDayFinished = Activity.DateFinished?.AddDays(1);
 
+        await GoToSavedDay();
         await OnActivityCreated.InvokeAsync(Activity);
 
         Activity.PrimaryTagId = tagId;
@@ -418,6 +453,11 @@
         }
 
         OnTagSelectionChanged(IsEditMode);
+
+        if (!GoToDayOption.IsOffered(ShownDay, Activity.DateStarted))
+        {
+            goToSavedDay = true;
+        }
     }
 
     private async Task HandleTagSelectionChanged()
@@ -555,6 +595,8 @@
                     return;
                 }
 
+                await GoToSavedDay();
+
                 if (OnActivityUpdated.HasDelegate)
                 {
                     await OnActivityUpdated.InvokeAsync();
@@ -574,6 +616,7 @@
                 return;
             }
 
+            await GoToSavedDay();
             await OnActivityCreated.InvokeAsync(Activity);
 
             // Close the modal after successful submission only if not adding another
