@@ -25,13 +25,23 @@ public class ReportPageState
     public bool IsError { get; set; }
     public List<int> GeneratedYears { get; set; } = [];
 
+    /// <summary>The user's calendar day, which the date ranges end on. Until the page sets it from the
+    /// user's time zone, the server's.</summary>
+    public DateTime Today { get; private set; }
+
     public ReportPageState()
     {
-        var today = DateTime.Today;
-        ExcelStartDate = today.AddMonths(-1);
-        ExcelEndDate = today;
-        HtmlStartDate = today.AddMonths(-1);
-        HtmlEndDate = today;
+        SetToday(DateTime.Today);
+    }
+
+    /// <summary>Sets the user's today and makes both default ranges the month up to it.</summary>
+    public void SetToday(DateTime today)
+    {
+        Today = today.Date;
+        ExcelStartDate = Today.AddMonths(-1);
+        ExcelEndDate = Today;
+        HtmlStartDate = Today.AddMonths(-1);
+        HtmlEndDate = Today;
     }
 
     public void SetStatus(string message, bool isError)
@@ -78,8 +88,8 @@ public class ReportPageState
 
     public (DateTime? Start, DateTime? End, string Display) CalculateDateRange(ReportDatePreset preset)
     {
-        var today = DateTime.Today;
-        
+        var today = Today;
+
         return preset switch
         {
             ReportDatePreset.Custom => (today.AddMonths(-1), today, ""),

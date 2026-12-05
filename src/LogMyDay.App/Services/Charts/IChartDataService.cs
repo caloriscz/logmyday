@@ -20,9 +20,10 @@ public interface IChartDataService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Applies date range filter to data points.
+    /// Applies date range filter to data points. The relative ranges (last month, quarter, year) end
+    /// on <paramref name="today"/>, the user's calendar day.
     /// </summary>
-    List<ChartDataPoint> ApplyDateFilter(List<ChartDataPoint> data, string dateRange);
+    List<ChartDataPoint> ApplyDateFilter(List<ChartDataPoint> data, string dateRange, DateTime today);
 
     /// <summary>
     /// Gets Y-axis range based on input type IDs.
