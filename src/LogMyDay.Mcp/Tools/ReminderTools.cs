@@ -29,7 +29,7 @@ public sealed class ReminderTools(
     public sealed record ReorderItem([property: Description("Reminder id.")] int Id, [property: Description("New position; lower first.")] int DisplayOrder);
 
     [McpServerTool(Name = "list_reminders", Title = "List reminders", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Lists reminders with their done/skipped state for a date (default today in the user's time zone), ordered by notify time. Reminders outside their monitoring window are hidden unless includeOutOfWindow is true. isSkipped is also true while the completion tag is day-locked. triggerId and triggerName mark a one-day reminder a trigger created (see list_tag_triggers).")]
+    [Description("Lists reminders with their done/skipped state for a date (default today in the user's time zone), ordered by notify time. Reminders outside their monitoring window are hidden unless includeOutOfWindow is true. isSkipped is also true while the completion tag is day-locked. triggerId and triggerName mark a one-day reminder a trigger created (see list_tag_triggers). snoozedUntil (UTC) is set while today's notification is moved to later (snooze_reminder).")]
     public async Task<IList<ReminderResponse>> ListReminders(
         [Description("yyyy-MM-dd; default today.")] string? date = null,
         [Description("Also return reminders whose monitor window does not cover the date.")] bool includeOutOfWindow = false)
@@ -199,6 +199,39 @@ public sealed class ReminderTools(
         [Description("yyyy-MM-dd; default today.")] string? date = null)
     {
         return await reminders.Unskip(reminderId, user.UserId, await ParseOrToday(date));
+    }
+
+    [McpServerTool(Name = "snooze_reminder", Title = "Move reminder to later today", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Authorize(Policy = McpPolicies.Write)]
+    [Description("Moves today's notification of a reminder to later today — \"remind me again in 30 minutes\". Pass either minutes from now or until (a local time today). The phone notifies again then; tomorrow the reminder rings at its regular notifyAt. Calling it again replaces the time; complete_reminder and skip_reminder clear it. Fails when the reminder has no notifyAt, is already done or skipped today, or the time isn't later today. snoozedUntil in the result is the new time in UTC.")]
+    public async Task<ReminderResponse> SnoozeReminder(
+        [Description("Reminder id.")] int reminderId,
+        [Description("Minutes from now, e.g. 30.")] int? minutes = null,
+        [Description("Local time today, HH:mm.")] string? until = null)
+    {
+        if ((minutes == null) == (until == null))
+        {
+            throw new ArgumentException("Pass either minutes or until.");
+        }
+
+        DateTime untilUtc;
+        if (minutes is int delay)
+        {
+            if (delay <= 0)
+            {
+                throw new ArgumentException("minutes must be more than 0.");
+            }
+
+            untilUtc = DateTime.UtcNow.AddMinutes(delay);
+        }
+        else
+        {
+            var zone = await clock.Zone(user.UserId);
+            var today = await clock.Today(user.UserId);
+            untilUtc = TimeZoneInfo.ConvertTimeToUtc(today.ToDateTime(DateArguments.ParseTime(until!, "until")), zone);
+        }
+
+        return await reminders.Snooze(reminderId, untilUtc, user.UserId);
     }
 
     [McpServerTool(Name = "reorder_reminders", Title = "Reorder reminders", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]

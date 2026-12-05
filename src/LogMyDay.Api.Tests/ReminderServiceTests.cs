@@ -4,6 +4,7 @@ using LogMyDay.Api.Infrastructure.Repositories;
 using LogMyDay.Domain.Entities;
 using LogMyDay.Domain.Enums;
 using LogMyDay.Shared.DTOs;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -367,5 +368,127 @@ public class ReminderServiceTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.Complete(reminderId, new ReminderCompleteRequest { DoneAt = new DateTime(2026, 7, 1, 9, 0, 0, DateTimeKind.Utc), CompletionValue = "9" }, userId));
+    }
+
+    // "Later today" needs room before local midnight whenever the tests run: give the user a time
+    // zone where it is around midday now.
+    private static async Task<int> AddSnoozableReminder(LogMyDayDbContext context, Guid userId)
+    {
+        var midday = TimeZoneInfo.GetSystemTimeZones()
+            .First(z => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, z).Hour is >= 10 and < 14);
+        await SetTimeZone(context, userId, midday.Id);
+
+        var reminder = new Reminder { UserId = userId, Title = "Pill", RecurrenceType = RecurrenceType.Daily, NotifyAt = new TimeOnly(8, 0) };
+        context.Reminders.Add(reminder);
+        await context.SaveChangesAsync();
+
+        return reminder.Id;
+    }
+
+    [Fact]
+    public async Task Snooze_LaterToday_IsReportedUntilCompleted()
+    {
+        var (service, context, userId) = CreateService(nameof(Snooze_LaterToday_IsReportedUntilCompleted));
+        var id = await AddSnoozableReminder(context, userId);
+        var until = DateTime.UtcNow.AddMinutes(30);
+
+        var snoozed = await service.Snooze(id, until, userId);
+
+        Assert.Equal(until, snoozed.SnoozedUntil);
+        Assert.Equal(DateTimeKind.Utc, snoozed.SnoozedUntil!.Value.Kind);
+        Assert.Equal(until, (await service.GetAll(userId)).Single().SnoozedUntil);
+        Assert.Contains(await context.EventLogs.Select(e => e.Message).ToListAsync(), m => m.Contains("'Pill' moved to"));
+
+        await service.Complete(id, new ReminderCompleteRequest { DoneAt = DateTime.UtcNow }, userId);
+
+        Assert.Null((await service.GetAll(userId)).Single().SnoozedUntil);
+        Assert.Null((await context.ReminderDays.SingleAsync(d => d.ReminderId == id)).SnoozedUntil);
+    }
+
+    [Fact]
+    public async Task Snooze_AgainReplacesTheTime_AndSkipClearsIt()
+    {
+        var (service, context, userId) = CreateService(nameof(Snooze_AgainReplacesTheTime_AndSkipClearsIt));
+        var id = await AddSnoozableReminder(context, userId);
+        var later = DateTime.UtcNow.AddHours(1);
+
+        await service.Snooze(id, DateTime.UtcNow.AddMinutes(15), userId);
+        var moved = await service.Snooze(id, later, userId);
+
+        Assert.Equal(later, moved.SnoozedUntil);
+        Assert.Equal(1, await context.ReminderDays.CountAsync(d => d.ReminderId == id));
+
+        var skipped = await service.Skip(id, userId);
+
+        Assert.Null(skipped.SnoozedUntil);
+        Assert.Null((await service.GetAll(userId)).Single().SnoozedUntil);
+    }
+
+    [Fact]
+    public async Task Snooze_RejectsAPastTime_Tomorrow_AndAReminderWithoutNotificationTime()
+    {
+        var (service, context, userId) = CreateService(nameof(Snooze_RejectsAPastTime_Tomorrow_AndAReminderWithoutNotificationTime));
+        var id = await AddSnoozableReminder(context, userId);
+        var silent = new Reminder { UserId = userId, Title = "No time", RecurrenceType = RecurrenceType.Daily };
+        context.Reminders.Add(silent);
+        await context.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Snooze(id, DateTime.UtcNow.AddMinutes(-1), userId));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Snooze(id, DateTime.UtcNow.AddHours(16), userId));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Snooze(silent.Id, DateTime.UtcNow.AddMinutes(30), userId));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.Snooze(id, DateTime.UtcNow.AddMinutes(30), Guid.NewGuid()));
+        Assert.False(await context.ReminderDays.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Snooze_DoneToday_IsRefused()
+    {
+        var (service, context, userId) = CreateService(nameof(Snooze_DoneToday_IsRefused));
+        var id = await AddSnoozableReminder(context, userId);
+        await service.Complete(id, new ReminderCompleteRequest { DoneAt = DateTime.UtcNow }, userId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.Snooze(id, DateTime.UtcNow.AddMinutes(30), userId));
+    }
+
+    [Fact]
+    public async Task GetAll_SnoozeThatHasPassed_IsNotReported()
+    {
+        var (service, context, userId) = CreateService(nameof(GetAll_SnoozeThatHasPassed_IsNotReported));
+        var id = await AddSnoozableReminder(context, userId);
+        await service.Snooze(id, DateTime.UtcNow.AddMinutes(30), userId);
+
+        var day = await context.ReminderDays.SingleAsync(d => d.ReminderId == id);
+        day.SnoozedUntil = DateTime.UtcNow.AddMinutes(-1);
+        await context.SaveChangesAsync();
+
+        Assert.Null((await service.GetAll(userId)).Single().SnoozedUntil);
+    }
+
+    [Fact]
+    public async Task Snooze_RoundTripsOnSqlite_AsUtc()
+    {
+        // SQLite keeps a DateTime as text and reads it back without a kind; the response must still
+        // carry UTC. Migrate applies the user-data migrations, the snooze column's included.
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        await using var context = new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite(connection).Options);
+        await context.Database.MigrateAsync();
+
+        var userId = Guid.NewGuid();
+        TestPlatform.For(context).Users.Add(new User { Id = userId, Email = "t@t", PasswordHash = "x", TimeZone = "UTC", Culture = "en-US" });
+        await context.SaveChangesAsync();
+        var id = await AddSnoozableReminder(context, userId);
+
+        var eventLog = new EventLogService(context, NullLogger<EventLogService>.Instance);
+        var activities = new ActivityService(context, TestPlatform.Users(context), new ActivityRepository(context), eventLog, new TagDayLockService(context));
+        var service = new ReminderService(context, TestPlatform.Users(context), activities, eventLog, NullLogger<ReminderService>.Instance);
+        var until = DateTime.UtcNow.AddMinutes(45);
+
+        await service.Snooze(id, until, userId);
+        context.ChangeTracker.Clear();
+        var listed = (await service.GetAll(userId)).Single().SnoozedUntil;
+
+        Assert.Equal(until, listed);
+        Assert.Equal(DateTimeKind.Utc, listed!.Value.Kind);
     }
 }

@@ -7,7 +7,7 @@ namespace LogMyDay.Mcp;
 /// </summary>
 public static class McpSchemaVersion
 {
-    public const string Current = "1.1";
+    public const string Current = "1.2";
 
     public const string ServerName = "logmyday";
 

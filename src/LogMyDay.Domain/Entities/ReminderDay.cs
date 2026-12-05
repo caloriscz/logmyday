@@ -35,4 +35,8 @@ public class ReminderDay
     public DateTime? SkippedAt { get; set; }
 
     public string? CompletionValue { get; set; }
+
+    /// <summary>When the user moved this period's notification to later today (UTC). Only today's
+    /// value matters: it is ignored once it has passed, and completing or skipping clears it.</summary>
+    public DateTime? SnoozedUntil { get; set; }
 }

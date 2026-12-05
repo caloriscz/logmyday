@@ -50,17 +50,22 @@
         @{
             // No chip once the reminder is completed — completing it cancels the alarm, so it won't fire.
             var debugFireTime = IsCompleted ? null : NextFireTimeToday(Item);
+            var movedTo = IsCompleted ? null : SnoozedTimeToday(Item);
         }
-        @if (Item.RecurrenceType != RecurrenceType.None || debugFireTime != null)
+        @if (Item.RecurrenceType != RecurrenceType.None || debugFireTime != null || movedTo != null)
         {
             <div class="mt-1.5 flex items-center gap-2">
                 @if (Item.RecurrenceType != RecurrenceType.None && Item.TriggerId == null)
                 {
                     <span class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"><Icon Name="arrow-repeat" Class="me-1 h-3 w-3" />@Item.RecurrenceType</span>
                 }
-                @* DEBUG: notification fire-time readout. Shows today's NotifyAt while it is still upcoming; blank once the time has passed (i.e. it should already have fired). Lets the user cross-check the webpage against whether the phone actually notified. *@
-                @if (debugFireTime != null)
+                @if (movedTo != null)
                 {
+                    <span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200" title="Notification moved to later today"><Icon Name="clock" Class="me-1 h-3 w-3" />Later @movedTo.Value.ToString("HH:mm")</span>
+                }
+                else if (debugFireTime != null)
+                {
+                    @* DEBUG: notification fire-time readout. Shows today's NotifyAt while it is still upcoming; blank once the time has passed (i.e. it should already have fired). Lets the user cross-check the webpage against whether the phone actually notified. *@
                     <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-slate-700 dark:text-slate-300" title="Scheduled notification time (debug)"><Icon Name="clock" Class="me-1 h-3 w-3" />@debugFireTime.Value.ToString("HH:mm")</span>
                 }
             </div>
@@ -109,6 +114,20 @@
         }
 
         return notifyAt;
+    }
+
+    // Today's notification moved to later (SnoozedUntil, UTC), in the user's time zone. The server
+    // reports it only while it is still ahead, so it replaces the regular time's chip.
+    private TimeOnly? SnoozedTimeToday(ReminderResponse item)
+    {
+        if (item.SnoozedUntil is not { } until)
+        {
+            return null;
+        }
+
+        var utc = until.Kind == DateTimeKind.Local ? until.ToUniversalTime() : DateTime.SpecifyKind(until, DateTimeKind.Utc);
+
+        return TimeOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZone));
     }
 
     [Parameter, EditorRequired] public ReminderResponse Item { get; set; } = null!;
