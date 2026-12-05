@@ -1,12 +1,14 @@
 @using System.Globalization
 @using LogMyDay.Shared.DTOs
+@using LogMyDay.UI.Services
 @using Refit
 @inject LogMyDay.Shared.Interfaces.IRecordApi RecordApi
 @inject LogMyDay.UI.Services.SaveNotices SaveNotices
 @inject ILogger<RecordEditor> Logger
 
 @* Logs a new record or edits one: the record type (new records only), the time and a value per
-   field. Saving writes all values together; deleting asks once and removes the whole record. *@
+   field. A new record starts with its fields' defaults (RecordPrefill). Saving writes all values
+   together; deleting asks once and removes the whole record. *@
 <form @onsubmit="Save" @onsubmit:preventDefault class="space-y-5">
     @if (isLoading)
     {
@@ -123,6 +125,7 @@
                     error = "This record type was not found. Reload the page and try again.";
                 }
 
+                values = type == null ? new Dictionary<int, string?>() : RecordPrefill.NewRecord(type);
                 await UseTheDaysRecord();
             }
 
@@ -162,14 +165,15 @@
     private async Task OnTypeChanged(ChangeEventArgs e)
     {
         type = int.TryParse(e.Value?.ToString(), out var id) ? RecordTypes.FirstOrDefault(t => t.Id == id) : null;
-        values = new Dictionary<int, string?>();
+        values = type == null ? new Dictionary<int, string?>() : RecordPrefill.NewRecord(type);
         editingRecordId = null;
         error = null;
         await UseTheDaysRecord();
     }
 
     // A "once per day" type has at most one record a day: when the day already has one, the form
-    // edits it instead of failing on save.
+    // edits it instead of failing on save. It shows that record's values only: a default in a field
+    // the record leaves empty would be saved as a value nobody entered.
     private async Task UseTheDaysRecord()
     {
         if (type is not { OncePerDay: true })

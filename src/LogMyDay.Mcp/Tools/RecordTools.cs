@@ -39,6 +39,7 @@ public sealed class RecordTools(
         [property: Description("Maximum for numeric types.")] double? MaxValue = null,
         [property: Description("Step for numeric types.")] double? Step = null,
         [property: Description("Optional description.")] string? Description = null,
+        [property: Description("Default value: the app's record form starts with it when a record of this type is logged. Encoded as for log_record (number, string, boolean or an option's value) and checked against the field's type, range and option list. On a kept field, omitted keeps it (unless the input type or option list changes) and \"\" clears it.")] JsonElement? DefaultValue = null,
         [property: Description("The field's tag id, to keep an existing field (update_record_type only); omit for a new field. A kept field keeps any setting left out here; 0 removes its unit or option list, other settings cannot be cleared here.")] int? TagId = null);
 
     public sealed record ValueInput(
@@ -46,7 +47,7 @@ public sealed class RecordTools(
         [property: Description("The value: number, string or boolean, as the field's input type expects. Null leaves the field empty.")] JsonElement Value);
 
     [McpServerTool(Name = "list_record_types", Title = "List record types", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Lists the user's record types with their fields (tag id, name, input type, unit, range, option list) and how many records each has.")]
+    [Description("Lists the user's record types with their fields (tag id, name, input type, unit, range, option list, default value) and how many records each has.")]
     public Task<IList<RecordTypeResponse>> ListRecordTypes() => recordTypes.GetAll(user.UserId);
 
     [McpServerTool(Name = "create_record_type", Title = "Create record type", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -72,7 +73,8 @@ public sealed class RecordTools(
                 MinValue = f.MinValue,
                 MaxValue = f.MaxValue,
                 Step = f.Step,
-                Description = f.Description
+                Description = f.Description,
+                DefaultValue = DefaultText(f.DefaultValue)
             }).ToList()
         };
 
@@ -209,7 +211,8 @@ public sealed class RecordTools(
                         MinValue = f.MinValue,
                         MaxValue = f.MaxValue,
                         Step = f.Step,
-                        Description = f.Description
+                        Description = f.Description,
+                        DefaultValue = DefaultText(f.DefaultValue)
                     }).ToList()
         };
 
@@ -257,22 +260,40 @@ public sealed class RecordTools(
     }
 
     // A kept field takes the settings given and keeps the rest; 0 removes a unit or option list.
+    // A default left out is kept unless the input type or option list changes, where it may no
+    // longer fit: the record type editor drops it then too.
     private static RecordFieldRequest ToRequest(RecordFieldResponse field, FieldInput? change)
     {
+        var typeId = change?.InputTypeId ?? field.InputTypeId ?? 0;
+        var optionListId = change?.OptionListId is int listId ? (listId == 0 ? null : listId) : field.OptionListId;
+        var defaultValue = change?.DefaultValue is { ValueKind: not JsonValueKind.Null } given
+            ? DefaultText(given)
+            : typeId == field.InputTypeId && optionListId == field.OptionListId ? field.DefaultValue : null;
+
         return new RecordFieldRequest
         {
             TagId = field.TagId,
             Name = change?.Name ?? field.Name,
             Description = change?.Description ?? field.Description,
-            TypeId = change?.InputTypeId ?? field.InputTypeId ?? 0,
+            TypeId = typeId,
             UnitId = change?.UnitId is int unitId ? (unitId == 0 ? null : unitId) : field.UnitId,
-            OptionListId = change?.OptionListId is int listId ? (listId == 0 ? null : listId) : field.OptionListId,
+            OptionListId = optionListId,
             MinValue = change?.MinValue ?? field.MinValue,
             MaxValue = change?.MaxValue ?? field.MaxValue,
             Step = change?.Step ?? field.Step,
-            DefaultValue = field.DefaultValue
+            DefaultValue = defaultValue
         };
     }
+
+    // A default as the record type service reads it, which checks and normalizes it.
+    private static string? DefaultText(JsonElement? value) => value?.ValueKind switch
+    {
+        JsonValueKind.String => value.Value.GetString(),
+        JsonValueKind.Number => value.Value.GetRawText(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => null
+    };
 
     // The value encoded for its field as log_value would; an error names the field.
     private async Task<string> Encode(RecordFieldResponse field, JsonElement value)

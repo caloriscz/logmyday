@@ -283,6 +283,26 @@ public class RecordTypeService : IRecordTypeService
             throw new KeyNotFoundException("Option list not found");
         }
 
+        // A default is checked and stored as a value of the field would be, so the record form it
+        // pre-fills can be saved as it is.
+        var options = (await _context.TagOptions.Where(o => listIds.Contains(o.OptionListId)).ToListAsync())
+            .ToLookup(o => o.OptionListId);
+        foreach (var field in fields)
+        {
+            var (minValue, maxValue) = Limits(field, inputTypes[field.TypeId]);
+            var asTag = new Tag
+            {
+                TagName = field.Name,
+                UserId = userId,
+                InputTypeId = field.TypeId,
+                OptionListId = field.OptionListId,
+                MinValue = minValue,
+                MaxValue = maxValue
+            };
+            var fieldOptions = field.OptionListId is int listId ? options[listId].ToList() : null;
+            field.DefaultValue = RecordFieldValues.Normalize(asTag, $"{field.Name} (default)", field.DefaultValue, fieldOptions);
+        }
+
         var unitIds = fields.Where(f => f.UnitId != null).Select(f => f.UnitId!.Value).Distinct().ToList();
         var knownUnits = await _context.Units.Where(u => unitIds.Contains(u.Id)).Select(u => u.Id).ToListAsync();
         if (unitIds.Any(u => !knownUnits.Contains(u)))
@@ -309,10 +329,8 @@ public class RecordTypeService : IRecordTypeService
     // range or step cannot be edited keeps its fixed values, as for any tag.
     private static void ApplyField(Tag tag, Tag type, RecordFieldRequest field, int order, InputType inputType)
     {
-        var constraints = InputTypeDefaults.GetConstraintsForType(field.TypeId);
-        var minValue = inputType.IsMinimumEditable ? field.MinValue : constraints.MinValue;
-        var maxValue = inputType.IsMaximumEditable ? field.MaxValue : constraints.MaxValue;
-        var step = inputType.IsStepEditable ? field.Step : constraints.Step;
+        var (minValue, maxValue) = Limits(field, inputType);
+        var step = inputType.IsStepEditable ? field.Step : InputTypeDefaults.GetConstraintsForType(field.TypeId).Step;
 
         tag.TagName = RecordFieldValues.TagName(type.TagName, field.Name);
         tag.Description = field.Description;
@@ -330,6 +348,14 @@ public class RecordTypeService : IRecordTypeService
         tag.GroupId = type.GroupId;
         tag.RecordType = type;
         tag.RecordFieldOrder = order;
+    }
+
+    private static (double? MinValue, double? MaxValue) Limits(RecordFieldRequest field, InputType inputType)
+    {
+        var constraints = InputTypeDefaults.GetConstraintsForType(field.TypeId);
+
+        return (inputType.IsMinimumEditable ? field.MinValue : constraints.MinValue,
+            inputType.IsMaximumEditable ? field.MaxValue : constraints.MaxValue);
     }
 
     // A field a rule, a check or a trigger reads stays until it is changed or deleted (the

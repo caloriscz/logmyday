@@ -178,6 +178,100 @@ public sealed class RecordTests : IDisposable
             _types.Create(new RecordTypeRequest { Name = "Twice", Fields = [Field("A"), Field("a")] }, _userId));
     }
 
+    private async Task<TagOptionList> ArmOptions()
+    {
+        var list = new TagOptionList { Name = "Arm", UserId = _userId };
+        _context.TagOptionLists.Add(list);
+        await _context.SaveChangesAsync();
+        _context.TagOptions.AddRange(
+            new TagOption { OptionListId = list.Id, Value = "left", DisplayName = "Left arm" },
+            new TagOption { OptionListId = list.Id, Value = "right", DisplayName = "Right arm" });
+        await _context.SaveChangesAsync();
+
+        return list;
+    }
+
+    [Fact]
+    public async Task AFieldsDefault_IsStoredAsAValueOfTheFieldWouldBe()
+    {
+        var arm = await ArmOptions();
+
+        var type = await _types.Create(new RecordTypeRequest
+        {
+            Name = "Blood pressure",
+            Fields =
+            [
+                new() { Name = "Systolic", TypeId = InputTypeIds.Integer, DefaultValue = " 120 " },
+                new() { Name = "Weight", TypeId = InputTypeIds.Decimal, DefaultValue = "72.5" },
+                new() { Name = "Arm", TypeId = InputTypeIds.String, OptionListId = arm.Id, DefaultValue = "LEFT" },
+                new() { Name = "Rested", TypeId = InputTypeIds.Boolean, DefaultValue = "yes" },
+                new() { Name = "Note", TypeId = InputTypeIds.String, DefaultValue = "  " }
+            ]
+        }, _userId);
+
+        Assert.Equal(new string?[] { "120", "72.50", "left", "true", null }, type.Fields.OrderBy(f => f.Order).Select(f => f.DefaultValue));
+
+        // A record logged with the defaults as they are is accepted.
+        var record = await Log(type, At(8), type.Fields.OrderBy(f => f.Order).Select(f => f.DefaultValue).ToArray());
+        Assert.Equal(4, record.Values.Count);
+    }
+
+    [Fact]
+    public async Task AFieldsDefault_ThatDoesNotFitTheField_IsRefused_NamingIt()
+    {
+        var arm = await ArmOptions();
+
+        Task<RecordTypeResponse> CreateWith(RecordFieldRequest field) =>
+            _types.Create(new RecordTypeRequest { Name = "Check", Fields = [field] }, _userId);
+
+        var notANumber = await Assert.ThrowsAsync<ArgumentException>(() =>
+            CreateWith(new() { Name = "Systolic", TypeId = InputTypeIds.Integer, DefaultValue = "high" }));
+        Assert.Contains("Systolic (default)", notANumber.Message);
+
+        var aboveMax = await Assert.ThrowsAsync<ArgumentException>(() =>
+            CreateWith(new() { Name = "Pulse", TypeId = InputTypeIds.Integer, MaxValue = 200, DefaultValue = "250" }));
+        Assert.Contains("Pulse (default) must be at most 200", aboveMax.Message);
+
+        var notAnOption = await Assert.ThrowsAsync<ArgumentException>(() =>
+            CreateWith(new() { Name = "Arm", TypeId = InputTypeIds.String, OptionListId = arm.Id, DefaultValue = "leg" }));
+        Assert.Contains("Arm (default)", notAnOption.Message);
+
+        var aboveStars = await Assert.ThrowsAsync<ArgumentException>(() =>
+            CreateWith(new() { Name = "Mood", TypeId = InputTypeIds.StarRating, DefaultValue = "6" }));
+        Assert.Contains("Mood (default) must be at most 5", aboveStars.Message);
+
+        Assert.Empty(await _types.GetAll(_userId));
+    }
+
+    [Fact]
+    public async Task UpdatingARecordType_ChangesKeepsAndClearsFieldDefaults()
+    {
+        var type = await _types.Create(new RecordTypeRequest
+        {
+            Name = "Blood pressure",
+            Fields =
+            [
+                new() { Name = "Systolic", TypeId = InputTypeIds.Integer, DefaultValue = "120" },
+                new() { Name = "Diastolic", TypeId = InputTypeIds.Integer, DefaultValue = "80" },
+                new() { Name = "Pulse", TypeId = InputTypeIds.Integer, DefaultValue = "60" }
+            ]
+        }, _userId);
+        var fields = type.Fields.OrderBy(f => f.Order).ToList();
+
+        var updated = await _types.Update(type.Id, new RecordTypeRequest
+        {
+            Name = "Blood pressure",
+            Fields =
+            [
+                new() { TagId = fields[0].TagId, Name = "Systolic", TypeId = InputTypeIds.Integer, DefaultValue = "125" },
+                new() { TagId = fields[1].TagId, Name = "Diastolic", TypeId = InputTypeIds.Integer, DefaultValue = fields[1].DefaultValue },
+                new() { TagId = fields[2].TagId, Name = "Pulse", TypeId = InputTypeIds.Integer, DefaultValue = null }
+            ]
+        }, _userId);
+
+        Assert.Equal(new string?[] { "125", "80", null }, updated.Fields.OrderBy(f => f.Order).Select(f => f.DefaultValue));
+    }
+
     [Fact]
     public async Task ARecord_StoresItsValuesTogether_AtTheRecordsTime()
     {
@@ -436,6 +530,17 @@ public sealed class RecordTests : IDisposable
     public async Task BackupRoundTrips_KeepRecordsTogether()
     {
         var type = await BloodPressure();
+        type = await _types.Update(type.Id, new RecordTypeRequest
+        {
+            Name = type.Name,
+            Fields = type.Fields.OrderBy(f => f.Order).Select(f => new RecordFieldRequest
+            {
+                TagId = f.TagId,
+                Name = f.Name,
+                TypeId = f.InputTypeId ?? 0,
+                DefaultValue = f.Name == "Pulse" ? "60" : null
+            }).ToList()
+        }, _userId);
         await Log(type, At(7), "128", "82", "64");
         await Log(type, At(19), "120", null, "70");
         await Log(type, At(7, daysAgo: 1), "128", "82", "64");
@@ -691,6 +796,7 @@ public sealed class RecordTests : IDisposable
         var types = await _types.GetAll(_userId);
         var type = Assert.Single(types);
         Assert.Equal(3, type.RecordCount);
+        Assert.Equal(new string?[] { null, null, "60" }, type.Fields.OrderBy(f => f.Order).Select(f => f.DefaultValue));
         var records = await _context.Records.Include(r => r.Values).OrderBy(r => r.DateStarted).ToListAsync();
         Assert.Equal([3, 3, 2], records.Select(r => r.Values.Count));
         Assert.All(records, r => Assert.All(r.Values, v => Assert.Equal(r.DateStarted, v.DateStarted)));

@@ -1,5 +1,6 @@
 @using System.Globalization
 @using LogMyDay.Domain.Constants
+@using LogMyDay.Domain.Helpers
 
 @* A record type and its fields, edited in place on Model. Each field is a new tag of its own; an
    existing field keeps its tag (TagId). A field removed here is deleted with its values on save,
@@ -88,7 +89,7 @@
                     <div class="space-y-1">
                         <label class="@LabelClass" for="@($"{id}-list")">Option list (optional)</label>
                         <select id="@($"{id}-list")" class="@InputClass" value="@(field.OptionListId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty)"
-                                @onchange="e => field.OptionListId = ParseId(e.Value)" disabled="@Disabled">
+                                @onchange="e => SetOptionList(field, e.Value)" disabled="@Disabled">
                             <option value="">(None)</option>
                             @foreach (var list in OptionLists ?? [])
                             {
@@ -111,6 +112,52 @@
                             <label class="@LabelClass" for="@($"{id}-max")">Maximum (optional)</label>
                             <input id="@($"{id}-max")" type="number" step="any" class="@InputClass" value="@Format(field.MaxValue)"
                                    @onchange="e => field.MaxValue = ParseNumber(e.Value)" disabled="@Disabled" />
+                        </div>
+                    }
+
+                    @if (field.TypeId != 0)
+                    {
+                        var defaultId = $"{id}-default";
+                        var defaultValue = field.DefaultValue ?? string.Empty;
+                        <div class="space-y-1">
+                            <label class="@LabelClass" for="@defaultId" title="A new record of this type starts with it; it can be changed before saving.">Default (optional)</label>
+                            @if (OptionsOf(field) is { } options)
+                            {
+                                <select id="@defaultId" class="@InputClass" value="@defaultValue" @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled">
+                                    <option value="">(None)</option>
+                                    @foreach (var option in options)
+                                    {
+                                        <option value="@option.Value">@(string.IsNullOrWhiteSpace(option.DisplayName) ? option.Value : option.DisplayName)</option>
+                                    }
+                                </select>
+                            }
+                            else if (field.TypeId == InputTypeIds.Boolean)
+                            {
+                                <select id="@defaultId" class="@InputClass" value="@defaultValue" @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled">
+                                    <option value="">(None)</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                </select>
+                            }
+                            else if (IsNumber(field.TypeId))
+                            {
+                                var limits = Limits(field, inputType);
+                                <input id="@defaultId" type="number" inputmode="decimal" class="@InputClass" value="@defaultValue"
+                                       step="@(field.TypeId == InputTypeIds.Decimal ? "any" : "1")" min="@Format(limits.Min)" max="@Format(limits.Max)"
+                                       @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled" />
+                            }
+                            else if (field.TypeId == InputTypeIds.Date)
+                            {
+                                <input id="@defaultId" type="date" class="@InputClass" value="@defaultValue" @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled" />
+                            }
+                            else if (field.TypeId == InputTypeIds.Time)
+                            {
+                                <input id="@defaultId" type="time" class="@InputClass" value="@defaultValue" @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled" />
+                            }
+                            else
+                            {
+                                <input id="@defaultId" type="text" class="@InputClass" value="@defaultValue" @onchange="e => SetDefault(field, e.Value)" disabled="@Disabled" />
+                            }
                         </div>
                     }
                 </div>
@@ -183,10 +230,16 @@
     }
 
     // A type whose range is fixed (ratings, scores, percentage) or has none drops the limits the
-    // previous type had.
+    // previous type had. The default, written for the previous type, goes too.
     private void SetType(RecordFieldRequest field, object? value)
     {
-        field.TypeId = int.TryParse(value?.ToString(), out var typeId) ? typeId : 0;
+        var typeId = int.TryParse(value?.ToString(), out var parsed) ? parsed : 0;
+        if (typeId != field.TypeId)
+        {
+            field.DefaultValue = null;
+        }
+
+        field.TypeId = typeId;
         var inputType = InputTypes?.FirstOrDefault(t => t.Id == field.TypeId);
         if (inputType?.IsMinimumEditable != true)
         {
@@ -197,6 +250,40 @@
         {
             field.MaxValue = null;
         }
+    }
+
+    // A default picked from the previous option list is no option of the next one.
+    private void SetOptionList(RecordFieldRequest field, object? value)
+    {
+        var listId = ParseId(value);
+        if (listId != field.OptionListId)
+        {
+            field.DefaultValue = null;
+        }
+
+        field.OptionListId = listId;
+    }
+
+    private static void SetDefault(RecordFieldRequest field, object? value)
+    {
+        var text = value?.ToString()?.Trim();
+        field.DefaultValue = string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    private IEnumerable<TagOptionResponse>? OptionsOf(RecordFieldRequest field) =>
+        field.OptionListId is int listId ? OptionLists?.FirstOrDefault(l => l.Id == listId)?.Options : null;
+
+    private static bool IsNumber(int typeId) => typeId is InputTypeIds.Integer or InputTypeIds.Decimal or InputTypeIds.Percentage
+        or InputTypeIds.StarRating or InputTypeIds.StarRating10 or InputTypeIds.Score or InputTypeIds.Score10;
+
+    // The range a value of the field must keep: the field's own where it can be edited, otherwise
+    // the type's fixed one (ratings, scores, percentage).
+    private static (double? Min, double? Max) Limits(RecordFieldRequest field, InputTypeDto? inputType)
+    {
+        var constraints = InputTypeDefaults.GetConstraintsForType(field.TypeId);
+
+        return (inputType?.IsMinimumEditable == true ? field.MinValue : constraints.MinValue,
+            inputType?.IsMaximumEditable == true ? field.MaxValue : constraints.MaxValue);
     }
 
     private static int? ParseId(object? value) =>
