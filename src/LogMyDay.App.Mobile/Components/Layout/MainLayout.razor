@@ -71,6 +71,7 @@ else
 @code {
     private bool _isCheckingAuthentication = true;
     private bool _aiAvailable;
+    private CancellationTokenSource? _aiCheck;
     private bool IsLoginPage => GetCurrentPath().Equals("login", StringComparison.OrdinalIgnoreCase);
 
     private bool IsActive(string path)
@@ -151,7 +152,7 @@ else
 
         if (AuthService.IsAuthenticated)
         {
-            _ = CheckAiAvailability();
+            StartAiAvailabilityCheck();
         }
 
         // Hide loading screen after authentication check completes
@@ -166,6 +167,7 @@ else
 
         if (!isAuthenticated)
         {
+            _aiCheck?.Cancel();
             Navigation.NavigateTo("/login", true);
         }
         else
@@ -173,7 +175,7 @@ else
             // If user just logged in, navigate to activities page
             Navigation.NavigateTo("/reminders");
             _ = InvokeAsync(HandlePendingNotificationAsync);
-            _ = InvokeAsync(CheckAiAvailability);
+            _ = InvokeAsync(StartAiAvailabilityCheck);
         }
     }
 
@@ -181,21 +183,113 @@ else
     {
         AuthService.AuthenticationChanged -= OnAuthenticationChanged;
         NotificationNavigation.NavigationRequested -= OnNotificationNavigationRequested;
+        _aiCheck?.Cancel();
+        _aiCheck?.Dispose();
     }
 
-    private async Task CheckAiAvailability()
+    /// <summary>
+    /// Asks the server whether the AI assistant is available, and shows or hides the AI link. A
+    /// failed check (seen on the first launch after an install) is tried again after a growing
+    /// delay until one answers, instead of hiding the link for the whole session. A new check
+    /// replaces a running one, so a session restore and a login don't race.
+    /// </summary>
+    private void StartAiAvailabilityCheck()
+    {
+        _aiCheck?.Cancel();
+        _aiCheck?.Dispose();
+        _aiCheck = new CancellationTokenSource();
+        _ = CheckAiAvailabilityUntilAnsweredAsync(_aiCheck.Token);
+    }
+
+    private async Task CheckAiAvailabilityUntilAnsweredAsync(CancellationToken cancellationToken)
+    {
+        var failures = 0;
+        string? firstFailure = null;
+
+        while (!cancellationToken.IsCancellationRequested && AuthService.IsAuthenticated)
+        {
+            try
+            {
+                var status = await ApiProvider.Ai.GetStatus();
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _aiAvailable = status.IsAvailable;
+                await InvokeAsync(StateHasChanged);
+
+                if (failures > 0)
+                {
+                    await RecordAiCheckEventAsync("Info", $"AI availability check answered after {failures} failed attempt(s); the first failed with: {firstFailure}");
+                }
+
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                failures++;
+                Logger.LogWarning(ex, "AI availability check failed (attempt {Attempt})", failures);
+
+                if (failures == 1)
+                {
+                    firstFailure = DescribeAiCheckFailure(ex);
+                    await RecordAiCheckEventAsync("Error", $"AI link hidden: the AI availability check failed with: {firstFailure}. Trying again.");
+                }
+            }
+
+            try
+            {
+                await Task.Delay(AiCheckRetryDelay(failures), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private static TimeSpan AiCheckRetryDelay(int failures) => failures switch
+    {
+        1 => TimeSpan.FromSeconds(2),
+        2 => TimeSpan.FromSeconds(5),
+        3 => TimeSpan.FromSeconds(15),
+        4 => TimeSpan.FromSeconds(30),
+        _ => TimeSpan.FromSeconds(60)
+    };
+
+    private static string DescribeAiCheckFailure(Exception ex)
+    {
+        var description = ex switch
+        {
+            ApiException api => $"HTTP {(int)api.StatusCode} ({api.StatusCode})",
+            TaskCanceledException or TimeoutException => $"a timeout ({ex.GetType().Name})",
+            _ => $"{ex.GetType().Name}: {ex.Message}"
+        };
+
+        return description.Length > 300 ? description[..300] : description;
+    }
+
+    /// <summary>
+    /// Writes to the synced event log as "[mobile] …" at Info or Error. Best effort: when the server
+    /// can't be reached (as when the check itself failed), the message goes only to the platform
+    /// log, and the entry written once a later check answers still carries the first failure.
+    /// </summary>
+    private async Task RecordAiCheckEventAsync(string level, string message)
     {
         try
         {
-            var status = await ApiProvider.Ai.GetStatus();
-            _aiAvailable = status.IsAvailable;
+            await ApiProvider.EventLog.LogEvent(new EventLogRequest { Level = level, Message = "[mobile] " + message });
         }
-        catch
+        catch (Exception ex)
         {
-            _aiAvailable = false;
+            Logger.LogWarning(ex, "Could not write to the event log: {Message}", message);
         }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private bool _restoreAttempted;
