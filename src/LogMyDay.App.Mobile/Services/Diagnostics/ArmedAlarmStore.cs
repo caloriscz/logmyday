@@ -18,11 +18,26 @@ public sealed record ArmedAlarm(int ItemId, DateTime FireAtUtc, string Title, st
 public static class ArmedAlarmStore
 {
     private const string Key = "reminder.armed-snapshot";
+
+    // To-do alarms ("Remind me at") keep their own snapshot: their ids come from another table.
+    private const string TodoKey = "todo.armed-snapshot";
     private static readonly object Lock = new();
 
-    public static IReadOnlyList<ArmedAlarm> GetAll()
+    public static IReadOnlyList<ArmedAlarm> GetAll() => GetAll(Key);
+
+    public static void Upsert(ArmedAlarm alarm) => Upsert(Key, alarm);
+
+    public static void Remove(int itemId) => Remove(Key, itemId);
+
+    public static IReadOnlyList<ArmedAlarm> GetAllTodos() => GetAll(TodoKey);
+
+    public static void UpsertTodo(ArmedAlarm alarm) => Upsert(TodoKey, alarm);
+
+    public static void RemoveTodo(int todoId) => Remove(TodoKey, todoId);
+
+    private static IReadOnlyList<ArmedAlarm> GetAll(string key)
     {
-        var raw = Preferences.Get(Key, string.Empty);
+        var raw = Preferences.Get(key, string.Empty);
         if (string.IsNullOrWhiteSpace(raw))
         {
             return Array.Empty<ArmedAlarm>();
@@ -38,27 +53,27 @@ public static class ArmedAlarmStore
         }
     }
 
-    public static void Upsert(ArmedAlarm alarm)
+    private static void Upsert(string key, ArmedAlarm alarm)
     {
         lock (Lock)
         {
-            var list = GetAll().Where(a => a.ItemId != alarm.ItemId).ToList();
+            var list = GetAll(key).Where(a => a.ItemId != alarm.ItemId).ToList();
             list.Add(alarm);
-            Save(list);
+            Save(key, list);
         }
     }
 
-    public static void Remove(int itemId)
+    private static void Remove(string key, int itemId)
     {
         lock (Lock)
         {
-            var list = GetAll().Where(a => a.ItemId != itemId).ToList();
-            Save(list);
+            var list = GetAll(key).Where(a => a.ItemId != itemId).ToList();
+            Save(key, list);
         }
     }
 
-    private static void Save(List<ArmedAlarm> list)
+    private static void Save(string key, List<ArmedAlarm> list)
     {
-        Preferences.Set(Key, JsonSerializer.Serialize(list));
+        Preferences.Set(key, JsonSerializer.Serialize(list));
     }
 }
