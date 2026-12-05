@@ -39,7 +39,8 @@ public class SettingsController : BaseApiController
                 maskedApiKey,
                 options.MaxTokens,
                 options.Temperature,
-                options.MaxConversationMessages
+                options.MaxConversationMessages,
+                options.StoredApiKeyUnreadable
             ));
         }
         catch (Exception ex)
@@ -55,19 +56,13 @@ public class SettingsController : BaseApiController
     {
         try
         {
-            // Get current options to preserve API key if not provided
-            var currentOptions = await _settingsService.GetAiOptionsAsync(cancellationToken);
-
-            var apiKey = string.IsNullOrWhiteSpace(request.ApiKey)
-                ? currentOptions.ApiKey
-                : request.ApiKey!;
-
+            // No key keeps the stored one (see UpdateAiOptionsAsync).
             var updatedOptions = new Application.Options.AiOptions
             {
                 Enabled = request.Enabled,
                 Provider = request.Provider,
                 Model = request.Model,
-                ApiKey = apiKey,
+                ApiKey = request.ApiKey?.Trim() ?? string.Empty,
                 MaxTokens = request.MaxTokens,
                 Temperature = request.Temperature,
                 MaxConversationMessages = request.MaxConversationMessages

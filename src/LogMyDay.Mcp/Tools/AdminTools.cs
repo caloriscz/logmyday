@@ -135,13 +135,13 @@ public sealed class AdminTools(McpUserContext user, IUserService users, ISetting
     }
 
     [McpServerTool(Name = "admin_get_ai_settings", Title = "Get AI settings (admin)", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Admin: the in-app AI assistant's configuration. The provider API key is masked to its last four characters.")]
+    [Description("Admin: the in-app AI assistant's configuration. The provider API key is masked to its last four characters. storedApiKeyUnreadable: the stored key can't be decrypted (the server's data protection keys changed), so it is ignored and has to be entered again; apiKeyMasked is then the configured key, if any.")]
     public async Task<AiSettingsDto> AdminGetAiSettings(CancellationToken cancellationToken)
     {
         var options = await settings.GetAiOptionsAsync(cancellationToken);
 
         return new AiSettingsDto(options.Enabled, options.Provider, options.Model, MaskApiKey(options.ApiKey),
-            options.MaxTokens, options.Temperature, options.MaxConversationMessages);
+            options.MaxTokens, options.Temperature, options.MaxConversationMessages, options.StoredApiKeyUnreadable);
     }
 
     [McpServerTool(Name = "admin_update_ai_settings", Title = "Update AI settings (admin)", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -173,7 +173,8 @@ public sealed class AdminTools(McpUserContext user, IUserService users, ISetting
             Enabled = enabled ?? current.Enabled,
             Provider = string.IsNullOrWhiteSpace(provider) ? current.Provider : provider.Trim(),
             Model = string.IsNullOrWhiteSpace(model) ? current.Model : model.Trim(),
-            ApiKey = string.IsNullOrWhiteSpace(apiKey) ? current.ApiKey : apiKey.Trim(),
+            // No key keeps the stored one (see UpdateAiOptionsAsync).
+            ApiKey = apiKey?.Trim() ?? string.Empty,
             MaxTokens = maxTokens ?? current.MaxTokens,
             Temperature = temperature ?? current.Temperature,
             MaxConversationMessages = maxConversationMessages ?? current.MaxConversationMessages

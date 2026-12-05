@@ -13,7 +13,9 @@ public interface ISettingsService
     Task<AiOptions> GetAiOptionsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Updates the AI configuration in the database.
+    /// Updates the AI configuration in the database. An empty <see cref="AiOptions.ApiKey"/> keeps the
+    /// stored key as it is: a key that can't be decrypted stays so until a new one is entered, and a
+    /// configured key (the ai_api_key secret) is never copied into the database.
     /// </summary>
     Task UpdateAiOptionsAsync(AiOptions options, CancellationToken cancellationToken = default);
 
