@@ -33,6 +33,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Test");
+
+        // Without appsettings.json the app logs to the console and to Logs/ by default; the tests
+        // would write hundreds of kilobytes there and run several times slower.
+        builder.UseSetting("Serilog:MinimumLevel:Default", "Fatal");
         
         builder.ConfigureServices(services =>
         {

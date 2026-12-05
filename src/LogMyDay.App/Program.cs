@@ -16,9 +16,14 @@ if (builder.Environment.EnvironmentName == "Docker")
 }
 
 Log.Logger = new LoggerConfiguration()
-    .ReadFrom.Configuration(builder.Configuration)
-    .Enrich.FromLogContext()
+    .FromSettingsOrDefaults(builder.Configuration, builder.Environment.ContentRootPath)
     .CreateLogger();
+
+if (!LoggingExtensions.HasSinks(builder.Configuration))
+{
+    Log.Information("No Serilog sinks are configured: logging to the console and {LogFile}",
+        Path.Combine(builder.Environment.ContentRootPath, LoggingExtensions.DefaultLogFile));
+}
 
 builder.Host.UseSerilog();
 

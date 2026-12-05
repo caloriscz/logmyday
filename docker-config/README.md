@@ -1,53 +1,42 @@
 # Docker Configuration Directory
 
-This directory contains Docker-specific configuration overrides that are mounted into containers at runtime.
+A place for an optional `appsettings.Docker.json`, to change the container's settings without rebuilding the image. The image itself contains no `appsettings.json` or `appsettings.Docker.json`: it runs on the app's defaults, the environment variables of `docker-compose.yml` and `.env`, and the Docker secrets.
 
-## Files
+## appsettings.Docker.json
 
-### appsettings.Docker.json
-Optional runtime configuration overrides for Docker environment. This file is mounted as read-only at `/app/appsettings.Docker.json` inside the container.
+The container runs with `ASPNETCORE_ENVIRONMENT=Docker`, so the app reads `/app/appsettings.Docker.json` when it exists. Environment variables and secrets still win over it.
 
-**When to use:**
-- Environment-specific logging configuration
-- Custom connection string patterns
-- Runtime feature toggles
-- Development/staging/production variations
+To use one, create `docker-config/appsettings.Docker.json` and mount it read-only in `docker-compose.yml`:
 
-**Example use case:**
+```yaml
+services:
+  logmyday-app:
+    volumes:
+      - ./docker-config/appsettings.Docker.json:/app/appsettings.Docker.json:ro
+```
+
+For example, more detail in the log:
+
 ```json
 {
-  "Logging": {
-    "LogLevel": {
+  "Serilog": {
+    "MinimumLevel": {
       "Default": "Debug",
-      "Microsoft.EntityFrameworkCore": "Information"
+      "Override": {
+        "Microsoft.EntityFrameworkCore": "Warning"
+      }
     }
   }
 }
 ```
 
-## Usage
+Without a `Serilog` section the container logs to the console and to daily files in `/app/Logs`, at Information. A `MinimumLevel` changes the levels only; a `WriteTo` replaces the console and the file. See "Logs" in [Docker Deployment](../docs/setup/docker-deployment.md).
 
-The docker-compose.yml mounts this directory's appsettings.Docker.json file:
+## Keep secrets out of it
 
-```yaml
-volumes:
-  - ./docker-config/appsettings.Docker.json:/app/appsettings.Docker.json:ro
-```
-
-**Note:** The appsettings.Docker.json file in src/LogMyDay.App/ directory is baked into the Docker image at build time and provides base Docker configuration. This directory allows runtime overrides without rebuilding the image.
-
-## Best Practices
-
-1. **Version Control**: Commit template/example files, not sensitive data
-2. **Read-Only Mounts**: Use `:ro` flag for configuration files
-3. **Environment Variables**: Prefer environment variables over config file overrides when possible
-4. **Documentation**: Document any custom overrides with comments in JSON files
-
-## Git Ignore
-
-Non-sensitive configuration files in this directory should be committed. Add to `.gitignore` if you need to store sensitive overrides:
+Passwords and keys belong in `secrets/` (Docker secrets), not in this file. If a file here holds anything sensitive, keep it out of git:
 
 ```
-docker-config/appsettings.Production.json
+docker-config/appsettings.Docker.json
 docker-config/*.sensitive.json
 ```

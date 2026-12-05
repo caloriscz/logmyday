@@ -51,6 +51,7 @@ All notable changes to this project will be documented in this file. The format 
   - The local deployment (Cake, Web Deploy) keeps the `Logs` folder at the root of the site on the server. Before, every deployment deleted the server's log files.
   - The web app's reminder and todo panels take "today" from your time zone. Before, on a server in another time zone (such as a container in UTC), they showed the server's day as today near midnight, and a completion then counted for the server's day. The Scan page's new activity and the new items' "monitor from" date also use your day.
   - The Backup page's Danger Zone buttons read **Clear My Data** and **Delete My Data**. Before, they read "Clear All Data" and "Delete All Data", though only your own data is cleared.
+  - Docker: the container writes its log to the console (`docker logs`) and to daily files on the `logmyday-logs` volume. Before, the image had no log settings and the container logged nothing, not even why a start failed. Any start whose configuration names no Serilog sinks, such as one without `appsettings.json`, now logs as `appsettings.json.dist` does.
 
 ## v0.7.3 — 2026‑11‑26
 

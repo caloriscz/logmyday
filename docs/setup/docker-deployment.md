@@ -16,8 +16,7 @@ This page summarizes the containerized runtime that ships with LogMyDay. Use it 
 | `Dockerfile` | Multi-stage build that compiles Tailwind assets, publishes the .NET app, and runs as a non-root user on port 9099. |
 | `docker-compose.yml` | Defines the `logmyday-app` service, health checks, secrets mount, and persistent log volume. |
 | `.dockerignore` | Excludes source artifacts, secrets, and mobile projects from the build context. |
-| `src/LogMyDay.App/appsettings.Docker.json` | Overrides configuration for the container environment. |
-| `docker-config/` | Optional runtime overrides that can be bind-mounted into the container. |
+| `docker-config/` | Where to keep an optional `appsettings.Docker.json` that you mount into the container to change settings without rebuilding. |
 | `secrets/*.txt` | Docker secrets consumed through `/run/secrets/` when running with Compose. |
 
 ## Quick Start
@@ -138,10 +137,15 @@ Without Docker, set `AllowedHosts` in `appsettings.json`. On IIS, a binding with
 
 ## Secrets & Configuration Flow
 
-1. **Base configuration**: `appsettings.json` baked into the image.
-2. **Docker defaults**: `appsettings.Docker.json` adjusts logging and connection strings for containers.
-3. **Environment variables**: Provided via `docker-compose.yml` + `.env` file.
-4. **Docker secrets**: Mounted as files under `/run/secrets/` and loaded automatically when `ASPNETCORE_ENVIRONMENT=Docker`.
+The image contains no `appsettings.json`. The container's settings come from these, and a later one wins:
+
+1. **`appsettings.Docker.json`**, only if you mount one at `/app/appsettings.Docker.json`; see `docker-config/README.md`. The image has none.
+2. **Environment variables** from `docker-compose.yml` and `.env`.
+3. **Docker secrets**, files under `/run/secrets/`, read when `ASPNETCORE_ENVIRONMENT=Docker`.
+
+## Logs
+
+The container logs to the console, so `docker compose logs -f logmyday-app` follows it, and keeps the same log in daily files, `/app/Logs/logmyday<date>.log`, on the `logmyday-logs` volume. The log level is Information, with ASP.NET Core, System and EF Core at Warning. These are the app's defaults for a configuration that names no Serilog sinks. A `Serilog` section in a mounted `appsettings.Docker.json`, or `Serilog__...` environment variables, change them: its `MinimumLevel` changes the levels only, and its `WriteTo` replaces the console and the file.
 
 ## Database
 
@@ -170,6 +174,6 @@ While any of those settings is present and there is no SQLite database at `DB_PA
 ## Maintenance Tips
 
 - Rotate secrets and regenerate the container with `docker compose up --build`.
-- Use `docker compose logs -f logmyday-app` for tailing runtime logs stored in the `logmyday-logs` volume.
+- Use `docker compose logs -f logmyday-app` to follow the log; the daily files are on the `logmyday-logs` volume (see [Logs](#logs)).
 - Apply OS security updates by rebuilding the image regularly—base images are not auto-patched.
 - Keep the `.env` and `secrets/` copies out of version control; templates ending with `.example` are safe to commit.
