@@ -7,6 +7,7 @@ using AndroidX.Core.App;
 using LogMyDay.App.Mobile.Services;
 using LogMyDay.App.Mobile.Services.Diagnostics;
 using AndroidX.Core.Content;
+using LogMyDay.UI.Services;
 
 namespace LogMyDay.App.Mobile.Platforms.Android;
 
@@ -24,6 +25,12 @@ public class NotificationManagerService : INotificationManagerService
     const string reminderChannelName = "LogMyDay Reminders";
     const string reminderChannelDescription = "Reminder alarm notifications from LogMyDay app.";
 
+    // To-dos ring on their own channel, so their nudges can be lowered or silenced in Android
+    // settings without touching medication reminders.
+    const string todoChannelId = "logmyday_todos";
+    const string todoChannelName = "To-dos";
+    const string todoChannelDescription = "To-dos with a \"Remind me at\" time.";
+
     public const string TitleKey = "title";
     public const string MessageKey = "message";
     public const string NotificationIdKey = "notification_id";
@@ -32,10 +39,12 @@ public class NotificationManagerService : INotificationManagerService
     public const string LocalDateKey = "local_date";
     public const string TodoItemIdKey = "todo_item_id";
     public const string AutoCompleteKey = "auto_complete";
+    public const string TodoIdKey = "todo_id";
 
     bool channelInitialized = false;
     bool periodicChannelInitialized = false;
     bool reminderChannelInitialized = false;
+    bool todoChannelInitialized = false;
     int messageId = 0;
     int pendingIntentId = 0;
     static int _notificationCount = 0; // Track periodic notifications
@@ -97,6 +106,10 @@ public class NotificationManagerService : INotificationManagerService
                 {
                     intent.PutExtra(TodoItemIdKey, payload.TodoItemId.Value);
                 }
+                if (payload.TodoId.HasValue)
+                {
+                    intent.PutExtra(TodoIdKey, payload.TodoId.Value);
+                }
                 if (payload.AutoComplete)
                 {
                     intent.PutExtra(AutoCompleteKey, true);
@@ -108,9 +121,11 @@ public class NotificationManagerService : INotificationManagerService
                 ? PendingIntentFlags.CancelCurrent | PendingIntentFlags.Immutable
                 : PendingIntentFlags.CancelCurrent;
 
-            // Use TodoItemId as a deterministic request code when available so alarms
-            // can be cancelled across app restarts without an in-memory lookup.
-            int requestCode = payload?.TodoItemId ?? pendingIntentId++;
+            // Use TodoItemId (a reminder's id) as a deterministic request code when available so
+            // alarms can be cancelled across app restarts without an in-memory lookup. A to-do's
+            // alarm uses its own range, so the two never meet.
+            int requestCode = payload?.TodoId is int todoId ? TodoAlarmTimes.Code(todoId)
+                : payload?.TodoItemId ?? pendingIntentId++;
             PendingIntent? pendingIntent = PendingIntent.GetBroadcast(Platform.AppContext, requestCode, intent, pendingIntentFlags);
             if (pendingIntent != null)
             {
@@ -129,7 +144,7 @@ public class NotificationManagerService : INotificationManagerService
                 }
 
                 // Also track in the in-memory map for non-reminder alarms.
-                if (payload?.NotificationId is int nid && !payload.TodoItemId.HasValue)
+                if (payload?.NotificationId is int nid && !payload.TodoItemId.HasValue && !payload.TodoId.HasValue)
                 {
                     var tagId = payload.TagId ?? 0;
                     if (!_scheduledAlarms.TryGetValue(nid, out var list))
@@ -206,14 +221,18 @@ public class NotificationManagerService : INotificationManagerService
         }
     }
 
-    public void CancelReminderAlarm(int todoItemId)
+    public void CancelReminderAlarm(int todoItemId) => CancelAlarm(todoItemId);
+
+    public void CancelTodoAlarm(int todoId) => CancelAlarm(TodoAlarmTimes.Code(todoId));
+
+    private static void CancelAlarm(int requestCode)
     {
         AlarmManager? alarmManager = Platform.AppContext.GetSystemService(Context.AlarmService) as AlarmManager;
         var cancelIntent = new Intent(Platform.AppContext, typeof(AlarmHandler));
         var flags = (Build.VERSION.SdkInt >= BuildVersionCodes.S)
             ? PendingIntentFlags.NoCreate | PendingIntentFlags.Immutable
             : PendingIntentFlags.NoCreate;
-        var pending = PendingIntent.GetBroadcast(Platform.AppContext, todoItemId, cancelIntent, flags);
+        var pending = PendingIntent.GetBroadcast(Platform.AppContext, requestCode, cancelIntent, flags);
         if (pending != null)
         {
             alarmManager?.Cancel(pending);
@@ -234,8 +253,10 @@ public class NotificationManagerService : INotificationManagerService
 
         // Ensure notification channel is created
         bool isReminderNotification = payload?.TodoItemId.HasValue == true;
-        bool isPeriodicNotification = !isReminderNotification && (title?.Contains("Timer") == true || title?.Contains("Periodic") == true);
+        bool isTodoNotification = !isReminderNotification && payload?.TodoId.HasValue == true;
+        bool isPeriodicNotification = !isReminderNotification && !isTodoNotification && (title?.Contains("Timer") == true || title?.Contains("Periodic") == true);
         string notificationChannelId = isReminderNotification ? reminderChannelId
+            : isTodoNotification ? todoChannelId
             : isPeriodicNotification ? periodicChannelId
             : channelId;
 
@@ -243,11 +264,15 @@ public class NotificationManagerService : INotificationManagerService
         {
             CreateReminderNotificationChannel();
         }
+        else if (isTodoNotification && !todoChannelInitialized)
+        {
+            CreateTodoNotificationChannel();
+        }
         else if (isPeriodicNotification && !periodicChannelInitialized)
         {
             CreatePeriodicNotificationChannel();
         }
-        else if (!isReminderNotification && !isPeriodicNotification && !channelInitialized)
+        else if (!isReminderNotification && !isTodoNotification && !isPeriodicNotification && !channelInitialized)
         {
             CreateNotificationChannel();
         }
@@ -270,6 +295,10 @@ public class NotificationManagerService : INotificationManagerService
             if (payload.TodoItemId.HasValue)
             {
                 intent.PutExtra(TodoItemIdKey, payload.TodoItemId.Value);
+            }
+            if (payload.TodoId.HasValue)
+            {
+                intent.PutExtra(TodoIdKey, payload.TodoId.Value);
             }
         }
         intent.SetFlags(ActivityFlags.SingleTop | ActivityFlags.ClearTop);
@@ -382,6 +411,10 @@ public class NotificationManagerService : INotificationManagerService
         {
             notificationId = payload.TodoItemId.Value;
         }
+        else if (payload?.TodoId is int shownTodoId)
+        {
+            notificationId = TodoAlarmTimes.Code(shownTodoId);
+        }
         else if (title?.Contains("Timer") == true || title?.Contains("Periodic") == true)
         {
             _notificationCount++;
@@ -434,6 +467,16 @@ public class NotificationManagerService : INotificationManagerService
             }
         }
 
+        int? todoId = null;
+        if (intent.HasExtra(TodoIdKey))
+        {
+            var raw = intent.GetIntExtra(TodoIdKey, -1);
+            if (raw >= 0)
+            {
+                todoId = raw;
+            }
+        }
+
         return new NotificationPayload
         {
             NotificationId = notificationId,
@@ -441,6 +484,7 @@ public class NotificationManagerService : INotificationManagerService
             TagName = string.IsNullOrWhiteSpace(tagName) ? null : tagName,
             LocalDate = localDate,
             TodoItemId = todoItemId,
+            TodoId = todoId,
             AutoComplete = intent.GetBooleanExtra(AutoCompleteKey, false)
         };
     }
@@ -521,6 +565,26 @@ public class NotificationManagerService : INotificationManagerService
         }
 
         reminderChannelInitialized = true;
+    }
+
+    void CreateTodoNotificationChannel()
+    {
+        // Default importance: a to-do shows in the shade with the usual sound, without the
+        // reminders' heads-up banner and vibration.
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+        {
+#pragma warning disable CA1416 // Validate platform compatibility
+            var channelNameJava = new Java.Lang.String(todoChannelName);
+            var channel = new NotificationChannel(todoChannelId, channelNameJava, NotificationImportance.Default)
+            {
+                Description = todoChannelDescription
+            };
+            NotificationManager? manager = (NotificationManager?)Platform.AppContext?.GetSystemService(Context.NotificationService);
+            manager?.CreateNotificationChannel(channel);
+#pragma warning restore CA1416
+        }
+
+        todoChannelInitialized = true;
     }
 
     public void DismissReminderNotification(int todoItemId)

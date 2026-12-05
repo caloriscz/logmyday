@@ -125,6 +125,7 @@ public static class MauiProgram
 #endif
             builder.Services.AddSingleton<NotificationNavigationService>();
             builder.Services.AddSingleton<ReminderNotificationScheduler>();
+            builder.Services.AddSingleton<TodoNotificationScheduler>();
             builder.Services.AddSingleton<SavedReminderArming>();
             builder.Services.AddSingleton<NotificationService>();
 

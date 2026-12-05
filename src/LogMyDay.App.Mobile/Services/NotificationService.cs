@@ -49,6 +49,9 @@ public class NotificationService : INotificationManagerService
     public void DismissReminderNotification(int todoItemId)
         => _platformService.DismissReminderNotification(todoItemId);
 
+    public void CancelTodoAlarm(int todoId)
+        => _platformService.CancelTodoAlarm(todoId);
+
     // Deprecated methods - use SystemNotificationService instead
     public void StartPeriodicNotifications()
     {

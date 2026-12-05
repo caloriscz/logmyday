@@ -11,6 +11,7 @@ public interface INotificationManagerService
     void CancelAlarmsForTag(int tagId);
     void CancelReminderAlarm(int todoItemId);
     void DismissReminderNotification(int todoItemId);
+    void CancelTodoAlarm(int todoId);
 }
 
 public class NotificationEventArgs : EventArgs

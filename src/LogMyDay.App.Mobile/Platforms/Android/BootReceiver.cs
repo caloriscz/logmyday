@@ -65,7 +65,24 @@ public class BootReceiver : BroadcastReceiver
                 rearmed++;
             }
 
-            diag?.Record("reminder-diag", $"event=boot surface=mobile rearmed={rearmed} snapshot={snapshot.Count}");
+            // To-dos with a "Remind me at" time keep their own snapshot and request codes.
+            var todos = ArmedAlarmStore.GetAllTodos();
+            var rearmedTodos = 0;
+            foreach (var a in todos)
+            {
+                if (a.FireAtUtc <= nowUtc)
+                {
+                    ArmedAlarmStore.RemoveTodo(a.ItemId);
+
+                    continue;
+                }
+
+                notifier.SendNotification(TodoNotificationScheduler.NotificationTitle(a.Title), a.Notes ?? string.Empty, a.FireAtUtc,
+                    new NotificationPayload { NotificationId = a.ItemId, TodoId = a.ItemId });
+                rearmedTodos++;
+            }
+
+            diag?.Record("reminder-diag", $"event=boot surface=mobile rearmed={rearmed} snapshot={snapshot.Count} rearmedTodos={rearmedTodos} todoSnapshot={todos.Count}");
         }
         catch (Exception ex)
         {
