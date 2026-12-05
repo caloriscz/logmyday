@@ -153,6 +153,29 @@ public class RemindersController : BaseApiController
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
     }
 
+    [HttpPost("{id:int}/snooze")]
+    public async Task<ActionResult<ReminderResponse>> Snooze(int id, ReminderSnoozeRequest request)
+    {
+        var userId = GetCurrentUserId();
+        try
+        {
+            return Ok(await _service.Snooze(id, request.Until, userId));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Already done or skipped today: there is no notification left to move.
+            return Conflict(ex.Message);
+        }
+    }
+
     [HttpPatch("reorder")]
     public async Task<IActionResult> Reorder([FromBody] IList<ReminderReorderRequest> items)
     {

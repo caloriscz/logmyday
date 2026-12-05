@@ -33,6 +33,10 @@ public class ReminderResponse
 
     public bool IsTagDayLocked { get; set; }
 
+    /// <summary>Today's notification moved to this later time (UTC); null when it wasn't moved, the
+    /// time has passed, or the reminder is done or skipped.</summary>
+    public DateTime? SnoozedUntil { get; set; }
+
     /// <summary>Reminders the user's triggers set when completing logged its value; only on a
     /// completion, and left out of the JSON when there are none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

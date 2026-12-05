@@ -518,6 +518,9 @@ namespace LogMyDay.Api.Infrastructure.Data.Migrations.UserData
                     b.Property<DateTime?>("SkippedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("SnoozedUntil")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");
 

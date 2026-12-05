@@ -29,6 +29,9 @@ public interface IReminderApi
     [Post("/api/reminders/{id}/unskip")]
     Task<ReminderResponse> UnskipReminder(int id);
 
+    [Post("/api/reminders/{id}/snooze")]
+    Task<ReminderResponse> SnoozeReminder(int id, [Body] ReminderSnoozeRequest request);
+
     [Patch("/api/reminders/reorder")]
     Task ReorderReminders([Body] IList<ReminderReorderRequest> items);
 }

@@ -245,6 +245,7 @@ public class ReminderService : IReminderService
         day.IsSkipped = false;
         day.SkippedAt = null;
         day.CompletionValue = request.CompletionValue;
+        day.SnoozedUntil = null;
 
         _logger.LogInformation(
             "[reminder-diag] event=complete reminderId={ItemId} userId={UserId} doneAt={DoneAt:o} notifyAt={NotifyAt} recurrence={Recurrence}",
@@ -366,6 +367,7 @@ public class ReminderService : IReminderService
         var day = await GetOrCreateDay(item.Id, userId, PeriodDate(item, localDate, user));
         day.IsSkipped = true;
         day.SkippedAt = skippedAt;
+        day.SnoozedUntil = null;
 
         // A skip records a value so an otherwise empty day has an explicit data point instead of a
         // gap: 0 for numeric/rating types, false for Boolean, empty for string. It is written only
@@ -436,6 +438,59 @@ public class ReminderService : IReminderService
 
         return MapItemToResponse(item, day);
     }
+
+    public async Task<ReminderResponse> Snooze(int id, DateTime until, Guid userId)
+    {
+        var item = await LoadItemForUser(id, userId);
+
+        if (item.NotifyAt is not { } notifyAt)
+        {
+            throw new ArgumentException($"Reminder '{item.Title}' has no notification time, so there is nothing to move.");
+        }
+
+        var untilUtc = AsUtc(until);
+        if (untilUtc <= DateTime.UtcNow)
+        {
+            throw new ArgumentException("The new time must be later than now.");
+        }
+
+        var user = await _users.Find(userId);
+        var today = ReferenceLocalDate(null, user);
+        var untilLocal = TimeZoneInfo.ConvertTimeFromUtc(untilUtc, ResolveTimeZone(user));
+
+        // Today only: tomorrow the reminder rings at its regular time again.
+        if (DateOnly.FromDateTime(untilLocal) != today)
+        {
+            throw new ArgumentException("A reminder can be moved to later today only; tomorrow it rings at its regular time.");
+        }
+
+        var lockedTagIds = await GetLockedTagIds(userId, today, user);
+        var day = await GetOrCreateDay(item.Id, userId, PeriodDate(item, today, user));
+        var current = MapItemToResponse(item, day, lockedTagIds);
+
+        if (current.IsDone || current.IsSkipped)
+        {
+            throw new InvalidOperationException($"Reminder '{item.Title}' is already {(current.IsDone ? "done" : "skipped")} today.");
+        }
+
+        day.SnoozedUntil = untilUtc;
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation(
+            "[reminder-diag] event=snooze reminderId={ItemId} userId={UserId} until={Until:o} notifyAt={NotifyAt}",
+            item.Id, userId, untilUtc, notifyAt.ToString("HH:mm"));
+
+        await _eventLogService.Log(userId, EventLogLevel.Info,
+            $"Reminder '{item.Title}' moved to {untilLocal:HH:mm} today (regular time {notifyAt:HH:mm})");
+
+        return MapItemToResponse(item, day, lockedTagIds);
+    }
+
+    // A DateTime from a request or from SQLite, read as UTC when its kind is unspecified.
+    private static DateTime AsUtc(DateTime value)
+        => value.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : value.ToUniversalTime();
 
     public async Task Reorder(IList<ReminderReorderRequest> items, Guid userId)
     {
@@ -533,6 +588,12 @@ public class ReminderService : IReminderService
         var doneAt = isNone ? item.DoneAt : day?.DoneAt;
         var isSkipped = !isNone && (day?.IsSkipped ?? false);
 
+        // A moved notification is reported only while it is still ahead and the period is open.
+        DateTime? snoozedUntil = day?.SnoozedUntil is { } until && AsUtc(until) > DateTime.UtcNow
+            && !isDone && !isSkipped && !isTagLocked
+                ? AsUtc(until)
+                : null;
+
         return new ReminderResponse
         {
             Id = item.Id,
@@ -543,6 +604,7 @@ public class ReminderService : IReminderService
             DoneAt = doneAt,
             IsSkipped = isTagLocked || isSkipped,
             IsTagDayLocked = isTagLocked,
+            SnoozedUntil = snoozedUntil,
             DisplayOrder = item.DisplayOrder,
             DateCreated = item.DateCreated,
             RecurrenceType = item.RecurrenceType,

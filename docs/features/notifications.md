@@ -21,6 +21,14 @@ LogMyDay keeps you on schedule with reminders that surface required tags and del
 - Tapping the notification opens the exact tag ready to fill in. No digging around the app to find the right page.
 - You can configure how often the app checks, set quiet hours, and limit how many reminders you want per day.
 
+## Later today
+
+- A reminder's notification can be moved to a later time today. Tomorrow the reminder rings at its regular time again.
+- While it waits, the web reminder list shows the moved time, for example "Later 14:30", in place of the regular time.
+- Completing or skipping the reminder clears it. Moving it again replaces the time.
+- API: `POST /api/reminders/{id}/snooze` with `{ "until": "<UTC date-time>" }`. It answers `400` when the time isn't later today or the reminder has no notification time, and `409` when the reminder is already done or skipped today. `GET /api/reminders` reports the pending time as `snoozedUntil` (UTC).
+- MCP: `snooze_reminder` takes `minutes` from now or `until`, a local time today.
+
 ## Managing the rules
 
 - Configure notification schedules from the web dashboard alongside your tag settings.
