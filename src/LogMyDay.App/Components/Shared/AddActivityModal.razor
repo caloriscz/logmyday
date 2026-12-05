@@ -7,6 +7,7 @@
 @using Microsoft.Extensions.Logging
 @using LogMyDay.App.Services
 @using LogMyDay.Shared.Preferences
+@using LogMyDay.UI.Services
 @inject LogMyDay.Shared.Interfaces.IActivityApi ActivityApi
 @inject ILogger<AddActivityModal> Logger
 @inject LogMyDay.UI.Services.SaveNotices SaveNotices
@@ -184,6 +185,14 @@
                         }
                     </div>
 
+                    @if (OffersGoToDay)
+                    {
+                        <label class="flex items-center gap-3 text-sm font-medium text-gray-700 dark:text-gray-200" for="@($"{modalId}GoToDay")">
+                            <input type="checkbox" @bind="goToSavedDay" class="@CheckboxCss" id="@($"{modalId}GoToDay")" />
+                            <span>@GoToDayOption.Label(Activity.DateStarted, effectiveCulture)</span>
+                        </label>
+                    }
+
                     @if (!string.IsNullOrEmpty(ErrorMessage))
                     {
                         <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-900/30 dark:text-red-200 max-h-24 overflow-y-auto">
@@ -269,6 +278,14 @@
     [Parameter] public int? ActivityId { get; set; }
     [Parameter] public EventCallback OnActivityUpdated { get; set; }
 
+    /// <summary>The day the page shows, when it shows one. With <see cref="OnGoToDay"/>, a form on another
+    /// day offers to go there after saving.</summary>
+    [Parameter] public DateTime? ShownDay { get; set; }
+
+    /// <summary>Moves the page to the day of the form's last save, as the form closes and before it
+    /// reports the save.</summary>
+    [Parameter] public EventCallback<DateTime> OnGoToDay { get; set; }
+
     private const string LabelCss = "block text-sm font-medium text-gray-700 dark:text-gray-200";
     private const string InputCss = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-xs transition focus:border-primary-500 focus:outline-hidden focus:ring-2 focus:ring-primary-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100";
     private const string CheckboxCss = "h-4 w-4 rounded-sm border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-gray-600";
@@ -296,6 +313,23 @@
     private bool Editing => advanced ? advancedActivityId.HasValue : IsEditMode;
 
     private int? EditingActivityId => !Editing ? null : advanced ? advancedActivityId : ActivityId;
+
+    // "Go to <day> after saving". The page moves when the form closes, to the day of the last save, so
+    // that "Add another" and "Save & next day" keep the page where it is until then.
+    private bool goToSavedDay = true;
+    private DateTime? lastSavedDay;
+
+    private bool OffersGoToDay => OnGoToDay.HasDelegate && !recordMode && GoToDayOption.IsOffered(ShownDay, Activity.DateStarted);
+
+    private async Task GoToSavedDay()
+    {
+        if (goToSavedDay && lastSavedDay is DateTime day && OnGoToDay.HasDelegate && GoToDayOption.IsOffered(ShownDay, day))
+        {
+            await OnGoToDay.InvokeAsync(day);
+        }
+
+        lastSavedDay = null;
+    }
 
     // Period sum info for MaxValue capacity hints
     private PeriodSumResponse? periodSumInfo;
@@ -583,6 +617,7 @@
             {
                 var updatedActivity = await ActivityApi.UpdateCalendarItem(editingActivityId, Activity);
                 SaveNotices.Show(updatedActivity.Warnings, updatedActivity.Reminders);
+                lastSavedDay = Activity.DateStarted.Date;
 
                 if (advance)
                 {
@@ -596,12 +631,15 @@
                 // The host opened an add (or another activity): it finishes as one.
                 if (advanced)
                 {
+                    await GoToSavedDay();
                     await OnActivityCreated.InvokeAsync(Activity);
                     anyActivitiesSaved = false;
                     await HandleCloseClick();
 
                     return;
                 }
+
+                await GoToSavedDay();
 
                 if (OnActivityUpdated.HasDelegate)
                 {
@@ -615,6 +653,7 @@
             var createdActivity = await ActivityApi.CreateCalendarItem(Activity);
             SaveNotices.Show(createdActivity.Warnings, createdActivity.Reminders);
             anyActivitiesSaved = true;
+            lastSavedDay = Activity.DateStarted.Date;
 
             if (advance)
             {
@@ -622,6 +661,7 @@
             }
             else if (!AddAnotherAfterSave)
             {
+                await GoToSavedDay();
                 await OnActivityCreated.InvokeAsync(Activity);
                 anyActivitiesSaved = false;
                 await HandleCloseClick();
@@ -1129,6 +1169,8 @@
     
     private async Task HandleCloseClick()
     {
+        await GoToSavedDay();
+
         // If activities were created but we're closing without invoking OnActivityCreated,
         // notify the parent to refresh by invoking it with a null activity
         if (anyActivitiesSaved && OnActivityCreated.HasDelegate)
@@ -1142,6 +1184,8 @@
     
     private async Task HandleBackdropClick()
     {
+        await GoToSavedDay();
+
         // If activities were created but are closing without invoking OnActivityCreated, notify parent to refresh by invoking it with a null activity
         if (anyActivitiesSaved && OnActivityCreated.HasDelegate)
         {

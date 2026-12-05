@@ -366,7 +366,9 @@
     ErrorMessage="@errorMessage"
     RecordTypes="recordTypes"
     OnLogRecord="OpenNewRecord"
-    OnEditActivity="EditActivity" />
+    OnEditActivity="EditActivity"
+    ShownDay="@(displayType == "daily" ? selectedDate : null)"
+    OnGoToDay="GoToDay" />
 
 @if (recordModalId != null || newRecordTime != null)
 {
@@ -715,6 +717,12 @@
         ResetEditState();
         InitializeNewActivity();
         StateHasChanged();
+    }
+
+    // The dialog's "Go to <day> after saving". It reports its save next, and that loads the day.
+    private void GoToDay(DateTime day)
+    {
+        selectedDate = day.Date;
     }
 
     private Task HandleActivityFormReset()

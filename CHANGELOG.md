@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file. The format 
   - A default place for the database: without a connection string it is `data/logmyday.db` in the application's folder. A relative `Data Source` counts from the application's folder on every host, and the startup log names the file in use.
   - Docker: `ALLOWED_HOSTS` in `.env` lists the host names the app answers to (default `*`). A request for another name is refused, so a forged `Host` header can't redirect the app's calls to its API or a password reset link. See "Allowed hosts" in [Docker Deployment](docs/setup/docker-deployment.md).
   - Users → **API keys**, for admins: every user's API keys with owner, name, prefix, access, dates and status, and a Revoke button, for when someone leaves or a key may have leaked. Active keys by default; **Show revoked and expired** adds the others. The token is never shown, only the prefix. Also `GET /api/users/api-keys` and `DELETE /api/users/{userId}/api-keys/{keyId}`, and the MCP tools `admin_list_api_keys` and `admin_revoke_api_key` (MCP schema version 1.1).
+  - Activities, daily view (web and mobile): when the add or edit form is on another day than the page shows, it offers **Go to <day> after saving**, ticked by default. Saving then moves the page to that day, so you see what you saved; untick it to stay, for example while filling in several past days. On the web the page moves when the form closes, to the day of the last save; in the mobile app it follows each save.
 
 ### Changed
 
