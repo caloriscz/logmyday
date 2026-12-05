@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file. The format 
   - On IIS, the published `web.config` raises request filtering's limit so that a database restore of up to 1 GB gets through; the restore endpoints allow 1 MB more than the file for the form around it. IIS refused uploads over 30,000,000 bytes by default, so an API restore of a larger file never reached LogMyDay.
   - **The first admin gets the email and password you set.** A new installation creates an administrator with the email in `Admin:Email` and the password in `Admin:InitialPassword`, at least 10 characters (in Docker, `ADMIN_EMAIL` in `.env` and the `admin_password` secret), and does not start without them. Before, the admin was `admin` with a fixed, publicly known password, and the sign-in page did not accept `admin` as an email. An installation that already has accounts ignores the settings; in Docker, create an empty `secrets/admin_password.txt` before upgrading.
   - **API keys on REST.** A read-only key only reads: any REST request that changes data answers 403. An admin's read-only key passes no admin endpoint. Another user's database file, the installation export and the admin clear accept the web session and Basic only, never a key.
+  - **Docker sits behind an HTTPS proxy.** `docker-compose.yml` publishes port 9099 on `127.0.0.1` only and trusts the proxy's `X-Forwarded-Proto` and `X-Forwarded-For` (`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`), so sign-in works behind a proxy that serves HTTPS, and the sign-in rate limit and lockout count each client's own address. A proxy on another computer needs the port published on all interfaces and a firewall that lets only the proxy reach it. See "HTTPS and the reverse proxy" in [Docker Deployment](docs/setup/docker-deployment.md).
 
 ### Removed
 
@@ -46,6 +47,8 @@ All notable changes to this project will be documented in this file. The format 
   - Changing your own password needs the current one, an admin's too. Before, an admin's open session was enough to change the admin's password.
   - The sign-in page shows only its own messages. Before, a link could put any text in its error box.
   - The local deployment (Cake, Web Deploy) keeps the `Logs` folder at the root of the site on the server. Before, every deployment deleted the server's log files.
+  - A page opened over plain HTTP, where the app has no HTTPS address to redirect to, answers 400 with a page saying that LogMyDay needs HTTPS and what a reverse proxy has to send. Before, the sign-in page answered 500 with an empty page.
+  - The Docker image builds. The `Dockerfile` copied the sources into the wrong folder and left out the MCP project, so `docker compose up --build` failed.
 
 ## v0.7.3 — 2026‑11‑26
 

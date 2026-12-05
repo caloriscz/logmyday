@@ -97,6 +97,7 @@ app.UseSecurityHeaders();
 
 app.MapStaticAssets();
 app.UseRouting();
+app.UseHttpsRequiredPage();
 app.UseAntiforgery();
 
 app.UseAuthentication();

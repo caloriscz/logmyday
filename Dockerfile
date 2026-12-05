@@ -23,12 +23,13 @@ COPY ["src/LogMyDay.Api/LogMyDay.Api.csproj", "LogMyDay.Api/"]
 COPY ["src/LogMyDay.Domain/LogMyDay.Domain.csproj", "LogMyDay.Domain/"]
 COPY ["src/LogMyDay.Shared/LogMyDay.Shared.csproj", "LogMyDay.Shared/"]
 COPY ["src/LogMyDay.UI/LogMyDay.UI.csproj", "LogMyDay.UI/"]
+COPY ["src/LogMyDay.Mcp/LogMyDay.Mcp.csproj", "LogMyDay.Mcp/"]
 
 # Restore dependencies
 RUN dotnet restore "LogMyDay.App/LogMyDay.App.csproj"
 
 # Copy all source code
-COPY . .
+COPY src/ .
 
 # Copy built Tailwind assets from previous stage
 COPY --from=tailwind-builder /app/ui/dist/css/ /src/LogMyDay.App/wwwroot/css/

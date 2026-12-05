@@ -7,13 +7,20 @@ services:
       dockerfile: Dockerfile
     container_name: logmyday-app
     ports:
-      - "9099:9099"
+      # Only this computer reaches the app: a reverse proxy here, or in a container on
+      # logmyday-network, serves it over HTTPS. Keep it so while forwarded headers are trusted
+      # (below); see "HTTPS and the reverse proxy" in docs/setup/docker-deployment.md.
+      - "127.0.0.1:9099:9099"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
       # Non-sensitive configuration
       - ASPNETCORE_ENVIRONMENT=Docker
       - ASPNETCORE_URLS=http://+:9099
+      # Trust the reverse proxy's X-Forwarded-Proto and X-Forwarded-For: sign-in needs HTTPS, and
+      # the rate limit and lockout need the client's address. Any client reaching port 9099 could
+      # send them too, so nothing but the proxy may reach it (see ports above).
+      - ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
       # Host names the app answers to
       - AllowedHosts=${ALLOWED_HOSTS:-*}
       # SQLite database file on the logmyday-data volume
