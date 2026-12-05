@@ -70,7 +70,7 @@ A database file restores only into the account it was taken from. To bring data 
 3. Unpack the archive into it, so that `logmyday.db` and `users/` sit directly in the folder.
 4. Start the application.
 
-The accounts, passwords, API keys and settings come with the archive. The stored AI key is encrypted with the installation's data protection keys (`DataProtection-Keys`), so on another server, move those keys as well or enter the AI key again.
+The accounts, passwords, API keys and settings come with the archive. The stored AI key is encrypted with the installation's data protection keys (`DataProtection-Keys` in the application's folder; in Docker, the `logmyday-keys` volume), so on another server, move those keys as well or enter the AI key again.
 
 ### An admin, for another user
 

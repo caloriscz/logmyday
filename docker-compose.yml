@@ -54,6 +54,9 @@ services:
       - logmyday-data:/app/data
       # Persistent logs
       - logmyday-logs:/app/Logs
+      # Data Protection keys: sign-in cookies, form tokens and the stored AI key depend on them,
+      # so a recreated container has to find the same keys
+      - logmyday-keys:/app/DataProtection-Keys
     networks:
       - logmyday-network
     restart: unless-stopped
@@ -77,6 +80,8 @@ volumes:
   logmyday-data:
     driver: local
   logmyday-logs:
+    driver: local
+  logmyday-keys:
     driver: local
 
 networks:
