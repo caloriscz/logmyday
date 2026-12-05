@@ -186,7 +186,7 @@ volumes:
 When the keys are lost, for example with `docker compose down -v`, which deletes the volumes:
 
 - everyone has to sign in again, and forms left open have to be reloaded;
-- the stored AI key can't be decrypted, and the assistant fails until you enter the key again on **Settings**.
+- the stored AI key can't be decrypted. It is ignored, so the assistant uses the `ai_api_key` secret if there is one, or no key; **Settings** says so until you enter the key again.
 
 The keys aren't on the `logmyday-data` volume, so neither **Export Whole Installation** nor a backup of that volume contains them. To move an installation to another host with its sign-ins and its stored AI key, back up the `logmyday-keys` volume too. Keep that copy as private as a password: with the keys, anyone can make sign-in cookies for this installation.
 

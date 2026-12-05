@@ -42,8 +42,11 @@ public sealed class SettingsService : ISettingsService
             var temperature = await GetSettingAsync("AI:Temperature", cancellationToken);
             var maxMessages = await GetSettingAsync("AI:MaxConversationMessages", cancellationToken);
 
-            // Decrypt API key if it exists
+            // The key has always been stored encrypted. One that can't be decrypted was encrypted with
+            // Data Protection keys that are gone, so it is ignored: sending it would only be refused,
+            // and the configured key (the ai_api_key secret in Docker) applies instead.
             string? decryptedApiKey = null;
+            var storedApiKeyUnreadable = false;
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
                 try
@@ -52,10 +55,10 @@ public sealed class SettingsService : ISettingsService
                 }
                 catch (CryptographicException)
                 {
-                    // API key is not encrypted (legacy plain-text value)
-                    // Use it as-is; next save will encrypt it
-                    _logger.LogWarning("API key is stored in plain text, will be encrypted on next update");
-                    decryptedApiKey = apiKey;
+                    storedApiKeyUnreadable = true;
+                    _logger.LogWarning(
+                        "The stored AI API key can't be decrypted: the Data Protection keys it was encrypted with are gone, for example in a container recreated or an installation moved without them. It is ignored{Fallback}. Enter the key again on Settings.",
+                        string.IsNullOrWhiteSpace(defaultOptions.ApiKey) ? "" : ", and the configured key is used");
                 }
             }
 
@@ -67,7 +70,8 @@ public sealed class SettingsService : ISettingsService
                 ApiKey = decryptedApiKey ?? defaultOptions.ApiKey,
                 MaxTokens = int.TryParse(maxTokens, out var mt) ? mt : defaultOptions.MaxTokens,
                 Temperature = float.TryParse(temperature, out var t) ? t : defaultOptions.Temperature,
-                MaxConversationMessages = int.TryParse(maxMessages, out var mm) ? mm : defaultOptions.MaxConversationMessages
+                MaxConversationMessages = int.TryParse(maxMessages, out var mm) ? mm : defaultOptions.MaxConversationMessages,
+                StoredApiKeyUnreadable = storedApiKeyUnreadable
             };
         }
         catch (Exception ex)
@@ -84,11 +88,12 @@ public sealed class SettingsService : ISettingsService
         await SetSettingAsync("AI:Provider", options.Provider, "AI provider (e.g., openai)", cancellationToken);
         await SetSettingAsync("AI:Model", options.Model, "AI model name", cancellationToken);
         
-        // Encrypt API key before storing
-        var encryptedApiKey = string.IsNullOrWhiteSpace(options.ApiKey) 
-            ? options.ApiKey 
-            : _protector.Protect(options.ApiKey);
-        await SetSettingAsync("AI:ApiKey", encryptedApiKey, "AI API key (encrypted)", cancellationToken);
+        // No key keeps the stored one, so a save neither turns an unreadable key into a readable blob
+        // nor copies the configured key into the database.
+        if (!string.IsNullOrWhiteSpace(options.ApiKey))
+        {
+            await SetSettingAsync("AI:ApiKey", _protector.Protect(options.ApiKey), "AI API key (encrypted)", cancellationToken);
+        }
         
         await SetSettingAsync("AI:MaxTokens", options.MaxTokens.ToString(), "Maximum tokens per response", cancellationToken);
         await SetSettingAsync("AI:Temperature", options.Temperature.ToString("F2"), "AI temperature (creativity)", cancellationToken);

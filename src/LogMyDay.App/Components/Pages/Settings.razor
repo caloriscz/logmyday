@@ -85,6 +85,13 @@
                                     OpenAI API key. Leave blank to keep existing key.
                                     Current: @(_currentSettings?.ApiKeyMasked ?? "Not set")
                                 </small>
+                                @if (_currentSettings?.StoredApiKeyUnreadable == true)
+                                {
+                                    <div class="alert alert-warning mt-2 mb-0" role="alert">
+                                        The stored API key can't be read: the server's data protection keys changed, for example when the container was recreated or the installation moved without them. Enter the key again.
+                                        @(string.IsNullOrEmpty(_currentSettings.ApiKeyMasked) ? "Until then the assistant has no key." : "Until then the configured key is used.")
+                                    </div>
+                                }
                             </div>
 
                             <div class="mb-3">
