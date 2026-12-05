@@ -253,7 +253,7 @@
 </div>
 
 <!-- Floating Action Button -->
-<button class="fab" data-modal-show="addActivityModal" title="Add Activity">
+<button type="button" class="fab" @onclick="OpenNewActivity" title="Add Activity">
     <i class="bi bi-plus-lg"></i>
 </button>
 
@@ -691,15 +691,25 @@
         };
     }
 
+    // The dialog decides what comes after a save: "Add another" keeps the tag and the date, "Save &
+    // next day" moves to the next day, a plain save closes it. So the request stays as the dialog
+    // leaves it; a new Add starts fresh (OpenNewActivity).
     private async Task HandleActivityCreated(LogMyDay.Shared.DTOs.ActivityRequest activity)
     {
         errorMessage = null;
-        // Refresh the activities list when a new activity is created
         await LoadData();
-        // Reset the activity for next use
-        newActivity = new LogMyDay.Shared.DTOs.ActivityRequest();
         ResetEditState();
+    }
+
+    // The add button. The dialog stays on the page and closes by script too (Back), so every Add
+    // starts a new entry on the page's day here, whatever the dialog held when it closed.
+    private async Task OpenNewActivity()
+    {
+        errorMessage = null;
+        newActivity = new LogMyDay.Shared.DTOs.ActivityRequest();
         InitializeNewActivity();
+        StateHasChanged();
+        await ShowAddActivityModalAsync();
     }
 
     private async Task HandleActivityUpdated()
