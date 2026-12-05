@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file. The format 
   - Backup → **Export Whole Installation**, for admins: a zip archive with the platform database and every user's database. Unpacked into an empty data folder, LogMyDay runs on it. Also `GET /api/backup/export/installation`. It replaces v0.7.2's single-file export (`GET /api/backup/export/sqlite`).
   - A default place for the database: without a connection string it is `data/logmyday.db` in the application's folder. A relative `Data Source` counts from the application's folder on every host, and the startup log names the file in use.
   - Docker: `ALLOWED_HOSTS` in `.env` lists the host names the app answers to (default `*`). A request for another name is refused, so a forged `Host` header can't redirect the app's calls to its API or a password reset link. See "Allowed hosts" in [Docker Deployment](docs/setup/docker-deployment.md).
+  - Users → **API keys**, for admins: every user's API keys with owner, name, prefix, access, dates and status, and a Revoke button, for when someone leaves or a key may have leaked. Active keys by default; **Show revoked and expired** adds the others. The token is never shown, only the prefix. Also `GET /api/users/api-keys` and `DELETE /api/users/{userId}/api-keys/{keyId}`, and the MCP tools `admin_list_api_keys` and `admin_revoke_api_key` (MCP schema version 1.1).
 
 ### Changed
 

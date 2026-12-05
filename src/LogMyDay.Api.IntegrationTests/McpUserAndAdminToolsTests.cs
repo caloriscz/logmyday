@@ -1,7 +1,12 @@
 using System.Text.Json;
+using LogMyDay.Api.Application.Interfaces;
 using LogMyDay.Api.Application.Services;
+using LogMyDay.Api.Infrastructure.Data;
+using LogMyDay.Domain.Enums;
 using LogMyDay.Mcp.Infrastructure;
 using LogMyDay.Mcp.Tools;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -149,6 +154,45 @@ public class McpUserAndAdminToolsTests : IClassFixture<CustomWebApplicationFacto
         Assert.DoesNotContain("sk-test-secret", read.GetRawText());
 
         Assert.Equal(McpErrorMapper.Invalid, ErrorCode(await admin.CallAsync("admin_update_ai_settings", new { temperature = 5 })));
+    }
+
+    [Fact]
+    public async Task AdminKeyTools_ListKeysWithoutSecrets_AndRevokeOne()
+    {
+        string token;
+        int keyId;
+        Guid ownerId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var platform = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            ownerId = (await platform.Users.FirstAsync(u => u.Email == CustomWebApplicationFactory.McpUserEmail)).Id;
+            var created = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
+                .Create(ownerId, "to-revoke", ApiKeyScope.ReadOnly, null, CancellationToken.None);
+            (token, keyId) = (created.Token, created.Key.Id);
+        }
+
+        await using var admin = await McpTestClient.ConnectAsync(_factory, CustomWebApplicationFactory.AdminKeyToken);
+
+        var listed = await admin.CallAsync("admin_list_api_keys", new { userId = ownerId });
+        var raw = Ok(listed).GetRawText();
+        Assert.DoesNotContain(token, raw);
+        Assert.DoesNotContain(ApiKeyService.Hash(token), raw);
+        var key = Ok(listed).EnumerateArray().Single(k => k.GetProperty("id").GetInt32() == keyId);
+        Assert.Equal(CustomWebApplicationFactory.McpUserEmail, key.GetProperty("userEmail").GetString());
+        Assert.Equal(token[..ApiKeyService.PrefixLength], key.GetProperty("prefix").GetString());
+        Assert.Equal("ReadOnly", key.GetProperty("scope").GetString());
+        // Without a user, every user's keys: the admin's own seeded key is there too.
+        Assert.Contains(Ok(await admin.CallAsync("admin_list_api_keys")).EnumerateArray(),
+            k => k.GetProperty("userEmail").GetString() == CustomWebApplicationFactory.AdminUserEmail);
+
+        Assert.Equal(McpErrorMapper.NotFound, ErrorCode(await admin.CallAsync("admin_revoke_api_key", new { userId = Guid.NewGuid(), keyId })));
+        Assert.True(Ok(await admin.CallAsync("admin_revoke_api_key", new { userId = ownerId, keyId })).GetProperty("revoked").GetBoolean());
+
+        Assert.DoesNotContain(Ok(await admin.CallAsync("admin_list_api_keys", new { userId = ownerId })).EnumerateArray(),
+            k => k.GetProperty("id").GetInt32() == keyId);
+        var revoked = Ok(await admin.CallAsync("admin_list_api_keys", new { userId = ownerId, includeInactive = true })).EnumerateArray()
+            .Single(k => k.GetProperty("id").GetInt32() == keyId);
+        Assert.NotEqual(JsonValueKind.Null, revoked.GetProperty("revokedUtc").ValueKind);
     }
 
     [Fact]

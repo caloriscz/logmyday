@@ -302,6 +302,8 @@
                     Total users: @(users?.Count ?? 0)
                 </div>
             </section>
+
+        <AdminApiKeysPanel @ref="apiKeysPanel" />
     }
 </div>
 
@@ -410,6 +412,7 @@
     private bool isUpdating;
     private bool showCreateModal;
     private Guid? deletingUserId;
+    private AdminApiKeysPanel? apiKeysPanel;
     private string? statusMessage;
     private bool statusIsError;
     private UserPreferencesSnapshot? userPreferences;
@@ -618,6 +621,11 @@
             await UsersApi.DeleteUserAsync(user.Id);
             users.RemoveAll(u => u.Id == user.Id);
             SetStatus($"User '{user.Email}' deleted successfully.");
+
+            if (apiKeysPanel is not null)
+            {
+                await apiKeysPanel.ReloadAsync();
+            }
         }
         catch (Refit.ApiException ex)
         {

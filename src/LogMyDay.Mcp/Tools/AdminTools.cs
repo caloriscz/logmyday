@@ -17,7 +17,7 @@ namespace LogMyDay.Mcp.Tools;
 /// </summary>
 [McpServerToolType]
 [Authorize(Policy = McpPolicies.Admin)]
-public sealed class AdminTools(McpUserContext user, IUserService users, ISettingsService settings)
+public sealed class AdminTools(McpUserContext user, IUserService users, ISettingsService settings, IApiKeyService apiKeys)
 {
     public const string DeleteSentinelPrefix = "DELETE_USER_";
 
@@ -109,6 +109,29 @@ public sealed class AdminTools(McpUserContext user, IUserService users, ISetting
         await users.AdminResetPassword(userId, UserMapping.RequirePassword(newPassword, "newPassword"), user.UserId, cancellationToken);
 
         return new { reset = true, userId };
+    }
+
+    [McpServerTool(Name = "admin_list_api_keys", Title = "List API keys (admin)", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Admin: every user's API keys, or one user's, with the owner's e-mail, name, prefix, scope (ReadOnly or ReadWrite) and the created, expires, revoked and last-used times (UTC). Active keys only unless includeInactive. Never the token or its hash: a key is recognised by its prefix.")]
+    public async Task<IList<AdminApiKeyDto>> AdminListApiKeys(
+        [Description("Only this user's keys; omit for every user.")] Guid? userId = null,
+        [Description("Also list revoked and expired keys.")] bool includeInactive = false,
+        CancellationToken cancellationToken = default)
+    {
+        return await apiKeys.ListAll(userId, includeInactive, cancellationToken);
+    }
+
+    [McpServerTool(Name = "admin_revoke_api_key", Title = "Revoke API key (admin)", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Authorize(Policy = McpPolicies.Admin)]
+    [Description("Admin: revokes one user's API key (ids from admin_list_api_keys); anything using it is refused from then on, and it cannot be restored. Revoking a revoked key changes nothing. Revoking the key you are calling with ends your own access.")]
+    public async Task<object> AdminRevokeApiKey(
+        [Description("The key owner's user id.")] Guid userId,
+        [Description("Key id.")] int keyId,
+        CancellationToken cancellationToken = default)
+    {
+        await apiKeys.Revoke(userId, keyId, cancellationToken);
+
+        return new { revoked = true, userId, keyId };
     }
 
     [McpServerTool(Name = "admin_get_ai_settings", Title = "Get AI settings (admin)", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

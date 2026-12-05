@@ -100,6 +100,42 @@ public sealed class ApiKeyService : IApiKeyService
         return keys.Select(MapToDto).ToList();
     }
 
+    public async Task<IList<AdminApiKeyDto>> ListAll(Guid? userId, bool includeInactive, CancellationToken cancellationToken)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var query = _context.ApiKeys.AsNoTracking().Where(k => k.User != null);
+
+        if (userId.HasValue)
+        {
+            query = query.Where(k => k.UserId == userId.Value);
+        }
+
+        if (!includeInactive)
+        {
+            query = query.Where(k => k.RevokedUtc == null && (k.ExpiresUtc == null || k.ExpiresUtc > now));
+        }
+
+        var keys = await query
+            .Select(k => new { Key = k, k.User!.Email })
+            .ToListAsync(cancellationToken);
+
+        return keys
+            .OrderBy(k => k.Email, StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(k => k.Key.CreatedUtc)
+            .Select(k => new AdminApiKeyDto(
+                k.Key.Id,
+                k.Key.UserId,
+                k.Email,
+                k.Key.Name,
+                k.Key.Prefix,
+                k.Key.Scope.ToString(),
+                k.Key.CreatedUtc,
+                k.Key.ExpiresUtc,
+                k.Key.RevokedUtc,
+                k.Key.LastUsedUtc))
+            .ToList();
+    }
+
     public async Task Revoke(Guid userId, int keyId, CancellationToken cancellationToken)
     {
         var key = await _context.ApiKeys

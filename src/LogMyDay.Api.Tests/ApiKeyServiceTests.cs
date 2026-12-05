@@ -2,6 +2,7 @@ using LogMyDay.Api.Application.Services;
 using LogMyDay.Api.Infrastructure.Data;
 using LogMyDay.Domain.Entities;
 using LogMyDay.Domain.Enums;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -157,6 +158,81 @@ public class ApiKeyServiceTests
         Assert.Equal("newer", list[0].Name);
         Assert.Equal("older", list[1].Name);
         Assert.DoesNotContain(list, k => k.Name == "theirs");
+    }
+
+    // --- ListAll (admin) ---
+
+    [Fact]
+    public async Task ListAll_ListsEveryUsersActiveKeys_WithTheOwner_ByOwnerThenNewest()
+    {
+        var other = SeedUser("another@test.com");
+        await CreateKey(name: "older");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await CreateKey(name: "newer");
+        await _service.Create(other, "theirs", ApiKeyScope.ReadOnly, null, CancellationToken.None);
+
+        var list = await _service.ListAll(null, includeInactive: false, CancellationToken.None);
+
+        // another@ sorts before owner@.
+        Assert.Equal(new[] { "theirs", "newer", "older" }, list.Select(k => k.Name));
+        Assert.Equal(other, list[0].UserId);
+        Assert.Equal("another@test.com", list[0].UserEmail);
+        Assert.Equal("ReadOnly", list[0].Scope);
+        Assert.All(list.Skip(1), k => Assert.Equal("owner@test.com", k.UserEmail));
+    }
+
+    [Fact]
+    public async Task ListAll_LeavesOutRevokedAndExpiredKeys_UnlessAsked()
+    {
+        var revoked = await CreateKey(name: "revoked");
+        await _service.Revoke(_userId, revoked.Key.Id, CancellationToken.None);
+        await CreateKey(name: "expiring", expires: Now.AddHours(1));
+        await CreateKey(name: "active");
+        _time.Advance(TimeSpan.FromHours(2));
+
+        var active = await _service.ListAll(null, includeInactive: false, CancellationToken.None);
+        var all = await _service.ListAll(null, includeInactive: true, CancellationToken.None);
+
+        Assert.Equal("active", Assert.Single(active).Name);
+        Assert.Equal(3, all.Count);
+        Assert.NotNull(all.Single(k => k.Name == "revoked").RevokedUtc);
+    }
+
+    [Fact]
+    public async Task ListAll_ForOneUser_ListsOnlyTheirKeys()
+    {
+        var other = SeedUser("another@test.com");
+        await CreateKey(name: "mine");
+        await _service.Create(other, "theirs", ApiKeyScope.ReadOnly, null, CancellationToken.None);
+
+        var list = await _service.ListAll(other, includeInactive: false, CancellationToken.None);
+
+        Assert.Equal("theirs", Assert.Single(list).Name);
+    }
+
+    [Fact]
+    public async Task ListAll_RunsOnSqlite()
+    {
+        // The other tests run on the in-memory provider; the app's query runs on SQLite.
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        await using var context = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseSqlite(connection).Options);
+        await context.Database.EnsureCreatedAsync();
+        var owner = new User { Id = Guid.NewGuid(), Email = "owner@test.com", PasswordHash = "hash", Culture = "en-US", TimeZone = "Europe/Vienna" };
+        context.Users.Add(owner);
+        await context.SaveChangesAsync();
+        var service = new ApiKeyService(context, _time, NullLogger<ApiKeyService>.Instance);
+        var revoked = await service.Create(owner.Id, "revoked", ApiKeyScope.ReadWrite, null, CancellationToken.None);
+        await service.Revoke(owner.Id, revoked.Key.Id, CancellationToken.None);
+        await service.Create(owner.Id, "active", ApiKeyScope.ReadOnly, Now.AddDays(1), CancellationToken.None);
+
+        var active = await service.ListAll(owner.Id, includeInactive: false, CancellationToken.None);
+        var all = await service.ListAll(null, includeInactive: true, CancellationToken.None);
+
+        var key = Assert.Single(active);
+        Assert.Equal("active", key.Name);
+        Assert.Equal("owner@test.com", key.UserEmail);
+        Assert.Equal(2, all.Count);
     }
 
     // --- Revoke ---
