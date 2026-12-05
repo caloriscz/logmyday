@@ -42,6 +42,7 @@ All notable changes to this project will be documented in this file. The format 
 
   - Shared ("global") option lists, from the API, the MCP tools and the pages. On the upgrade each user whose tags used a shared list gets a copy; a shared list nobody used goes to the first admin.
   - `POST /api/auth/register-first` and its page, `/register-first`. They worked only on an installation without accounts, and the first start always creates the first admin.
+  - Web: the page layout's own quick-add activity form, which nothing opened, and its Ctrl+M shortcut, which did nothing. Ctrl+M is the browser's again, and a page no longer loads the tag list for that form. Activities are added with the Add button on Activities, Journal and Scan, as before.
   - **SQL Server support.** This version does not start on SQL Server: a configuration that still points at it stops the start and says how to move. **Before upgrading**, move the installation on v0.7.2: export the database (Backup → Export Whole Database), put the file where the app can write, set `Database:Provider` to `Sqlite` and `ConnectionStrings:DefaultConnection` to `Data Source=<path to the file>`, and restart. In Docker, put the file at `DB_PATH` on the `logmyday-data` volume and remove `DB_HOST`, `DB_NAME`, `DB_USER` and the `db_password` secret: while any of them is set and no SQLite database exists, the start stops. Migrations no longer come with SQL Server scripts.
 
 ### Fixed
