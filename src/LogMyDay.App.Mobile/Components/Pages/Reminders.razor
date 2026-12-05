@@ -16,6 +16,7 @@
 @inject IUserPreferencesService UserPreferencesService
 @inject ReminderNotificationScheduler ReminderScheduler
 @inject LogMyDay.App.Mobile.Services.Diagnostics.IDiagnosticStore Diag
+@inject NavigationManager Navigation
 
 @{
     var effectiveDate = _selectedDate.Date;
@@ -120,15 +121,20 @@
                                         // DEBUG: notification fire-time readout (matches web). Shows today's NotifyAt while
                                         // still upcoming; blank once passed. Active grid only, so no completed chip appears.
                                         var debugFireTime = NextFireTimeToday(item);
+                                        var movedTo = MovedTimeToday(item);
                                     }
-                                    @if (item.RecurrenceType != RecurrenceType.None || debugFireTime != null)
+                                    @if (item.RecurrenceType != RecurrenceType.None || debugFireTime != null || movedTo != null)
                                     {
                                         <div class="mt-1 flex items-center gap-2">
                                             @if (item.RecurrenceType != RecurrenceType.None && item.TriggerId == null)
                                             {
                                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-500/20 dark:text-blue-300"><i class="bi bi-arrow-repeat me-1"></i>@item.RecurrenceType</span>
                                             }
-                                            @if (debugFireTime != null)
+                                            @if (movedTo != null)
+                                            {
+                                                <span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/20 dark:text-amber-300" title="Notification moved to later today"><i class="bi bi-clock me-1"></i>Later @movedTo.Value.ToString("HH:mm")</span>
+                                            }
+                                            else if (debugFireTime != null)
                                             {
                                                 <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300" title="Scheduled notification time (debug)"><i class="bi bi-clock me-1"></i>@debugFireTime.Value.ToString("HH:mm")</span>
                                             }
@@ -202,6 +208,101 @@
         }
     </div>
 </div>
+
+@* ── Notification Dialog: a tapped reminder notification asks what to do with today's occurrence ── *@
+@if (_notifyItemId is int notifyId && _reminders?.FirstOrDefault(r => r.Id == notifyId) is { } notifyItem)
+{
+    <div class="fixed inset-0 z-[70] flex items-end justify-center bg-gray-900/70 p-4" @onclick="() => { if (!_notifyBusy) { CloseNotifyDialog(); } }">
+        <div class="w-full max-w-sm overflow-hidden rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl" @onclick:stopPropagation="true">
+            <div class="px-6 pt-5 pb-1 text-center">
+                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Reminder</p>
+                <h3 class="mt-1 text-base font-semibold text-gray-900 dark:text-gray-100">@notifyItem.Title</h3>
+                @if (!string.IsNullOrWhiteSpace(notifyItem.Notes))
+                {
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">@notifyItem.Notes</p>
+                }
+                @if (notifyItem.NotifyAt is { } dueAt)
+                {
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Due @dueAt.ToString("HH:mm")
+                        @if (MovedTimeToday(notifyItem) is { } movedAt)
+                        {
+                            <span>· moved to @movedAt.ToString("HH:mm")</span>
+                        }
+                    </p>
+                }
+            </div>
+            @if (notifyItem.IsDone || notifyItem.IsSkipped)
+            {
+                <p class="px-6 py-4 text-center text-sm text-gray-700 dark:text-gray-200">
+                    @(notifyItem.IsDone ? "Already done today." : notifyItem.IsTagDayLocked ? "Its tag is locked for today." : "Skipped today.")
+                </p>
+            }
+            else
+            {
+                <div class="px-6 py-4 space-y-4">
+                    <button type="button"
+                            class="w-full min-h-[52px] rounded-xl bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
+                            @onclick="DoneFromDialogAsync"
+                            disabled="@_notifyBusy">
+                        <i class="bi bi-check-lg me-1"></i>Done
+                    </button>
+                    <div>
+                        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Later today</p>
+                        <div class="grid grid-cols-4 gap-2">
+                            @foreach (var minutes in ReminderLaterSettings.Choices)
+                            {
+                                <button type="button"
+                                        class="min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                                        @onclick="() => MoveLaterAsync(DateTime.UtcNow.AddMinutes(minutes))"
+                                        disabled="@(_notifyBusy || !ReminderLaterSettings.IsLaterToday(DateTime.UtcNow.AddMinutes(minutes)))">
+                                    +@ReminderLaterSettings.Label(minutes)
+                                </button>
+                            }
+                        </div>
+                        <div class="mt-2 flex gap-2">
+                            <input type="time"
+                                   class="flex-1 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                   aria-label="Later at"
+                                   value="@(_laterTime?.ToString("HH:mm") ?? "")"
+                                   @onchange="e => _laterTime = ParseTimeOnly(e.Value?.ToString())" />
+                            <button type="button"
+                                    class="min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                                    @onclick="MoveLaterToTimeAsync"
+                                    disabled="@(_notifyBusy || _laterTime == null)">
+                                Set
+                            </button>
+                        </div>
+                    </div>
+                    @if (notifyItem.RecurrenceType != RecurrenceType.None)
+                    {
+                        <button type="button"
+                                class="w-full min-h-[48px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200 disabled:opacity-50"
+                                @onclick="SkipFromDialogAsync"
+                                disabled="@_notifyBusy">
+                            <i class="bi bi-skip-forward me-1"></i>Skip for today
+                        </button>
+                    }
+                </div>
+            }
+            @if (!string.IsNullOrEmpty(_notifyError))
+            {
+                <div class="mx-6 mb-3 rounded-lg border border-red-200 dark:border-red-500/40 bg-red-50 dark:bg-red-500/20 px-4 py-2 text-sm text-red-700 dark:text-red-200">
+                    @_notifyError
+                </div>
+            }
+            <div class="flex gap-3 border-t border-gray-200 dark:border-gray-700 px-6 py-4" style="padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));">
+                <button type="button"
+                        class="flex-1 min-h-[48px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-semibold text-gray-700 dark:text-gray-200"
+                        @onclick="CloseNotifyDialog"
+                        disabled="@_notifyBusy">
+                    @if (_notifyBusy) { <div class="inline-block animate-spin text-sm">⟳</div> }
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 @* ── Quick-Complete Modal ── *@
 @if (_showQuickModal && _quickItem != null)
@@ -535,7 +636,15 @@
     public int? TodoItemId { get; set; }
     [SupplyParameterFromQuery]
     public bool AutoComplete { get; set; }
+    [SupplyParameterFromQuery]
+    public string? Source { get; set; }
     private int? _highlightedItemId;
+
+    // The notification dialog: the reminder whose notification was tapped.
+    private int? _notifyItemId;
+    private bool _notifyBusy;
+    private string? _notifyError;
+    private TimeOnly? _laterTime;
 
     protected override async Task OnInitializedAsync()
     {
@@ -552,7 +661,7 @@
         _refreshTimer = new System.Threading.Timer(
             _ => InvokeAsync(async () =>
             {
-                if (_isBusy || _showItemModal || _showQuickModal)
+                if (_isBusy || _showItemModal || _showQuickModal || _notifyBusy)
                 {
                     return;
                 }
@@ -572,6 +681,111 @@
         if (AutoComplete && _highlightedItemId.HasValue && _reminders != null)
         {
             await AutoCompleteItemAsync(_highlightedItemId.Value);
+        }
+        else if (Source == "notification" && TodoItemId is int tappedId && _reminders != null)
+        {
+            await OpenNotifyDialogAsync(tappedId);
+        }
+    }
+
+    // A tap on the notification itself (not its Mark Done button) asks what to do with today's occurrence.
+    private async Task OpenNotifyDialogAsync(int reminderId)
+    {
+        if (_selectedDate.Date != DateTime.Today)
+        {
+            _selectedDate = DateTime.Today;
+            await LoadDataAsync();
+        }
+
+        _highlightedItemId = reminderId;
+        _notifyError = null;
+        _laterTime = null;
+        _notifyItemId = _reminders?.Any(r => r.Id == reminderId) == true ? reminderId : null;
+
+        // Drop source=notification from the address, so a later render doesn't open the dialog again.
+        Navigation.NavigateTo($"/reminders?todoItemId={reminderId}", replace: true);
+    }
+
+    private void CloseNotifyDialog()
+    {
+        _notifyItemId = null;
+        _notifyError = null;
+    }
+
+    // The same as the notification's Mark Done: a value dialog or the record form when one is needed.
+    private async Task DoneFromDialogAsync()
+    {
+        if (_notifyItemId is not int reminderId)
+        {
+            return;
+        }
+
+        CloseNotifyDialog();
+        await AutoCompleteItemAsync(reminderId);
+    }
+
+    private async Task SkipFromDialogAsync()
+    {
+        if (_notifyItemId is not int reminderId || _reminders?.FirstOrDefault(r => r.Id == reminderId) is not { } item)
+        {
+            return;
+        }
+
+        CloseNotifyDialog();
+        ReminderScheduler.DismissItem(reminderId);
+        await SkipItemAsync(item);
+    }
+
+    private async Task MoveLaterToTimeAsync()
+    {
+        if (_laterTime is not { } time)
+        {
+            return;
+        }
+
+        await MoveLaterAsync((DateTime.Today + time.ToTimeSpan()).ToUniversalTime());
+    }
+
+    private async Task MoveLaterAsync(DateTime untilUtc)
+    {
+        if (_notifyItemId is not int reminderId)
+        {
+            return;
+        }
+
+        if (!ReminderLaterSettings.IsLaterToday(untilUtc))
+        {
+            _notifyError = "Pick a time later today. Tomorrow the reminder rings at its regular time.";
+
+            return;
+        }
+
+        _notifyBusy = true;
+        _notifyError = null;
+        try
+        {
+            var updated = await ReminderApi.SnoozeReminder(reminderId, new ReminderSnoozeRequest { Until = untilUtc });
+
+            // The server has the newest move now; a move still pending on the phone is older.
+            PendingSnoozeStore.Remove(reminderId);
+            ReminderScheduler.ScheduleItem(updated);
+            ReminderScheduler.DismissItem(reminderId);
+            UpdateItem(updated);
+            _notifyItemId = null;
+        }
+        catch (ApiException ex)
+        {
+            Logger.LogWarning(ex, "Failed to move reminder {ItemId} to later", reminderId);
+            _notifyError = SurfaceErrorMessage(ex, "Couldn't move the reminder. Please try again.");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to move reminder {ItemId} to later — network error", reminderId);
+            _notifyError = "Couldn't reach the server. Please try again.";
+        }
+        finally
+        {
+            _notifyBusy = false;
         }
     }
 
@@ -594,6 +808,13 @@
             try
             {
                 var dateParam = _selectedDate.ToString("yyyy-MM-dd");
+                if (_selectedDate.Date == DateTime.Today)
+                {
+                    // Moves the notification's Later button couldn't send go first, so the list
+                    // below already has them.
+                    await ReminderLater.FlushPendingAsync(ReminderApi);
+                }
+
                 var all = await ReminderApi.GetReminders(dateParam);
 
                 if (myGeneration != _loadGeneration)
@@ -1262,6 +1483,26 @@
 
     // DEBUG aid: today's scheduled notification time while it is still upcoming (matches web panel).
     // Mirrors ReminderNotificationScheduler.CalculateFireTime — fire today at NotifyAt; null once passed.
+    // Today's notification moved to later, on this phone's clock: a move still pending on the phone,
+    // else the server's. Null once it has passed.
+    private static TimeOnly? MovedTimeToday(ReminderResponse item)
+    {
+        if (item.IsDone || item.IsSkipped)
+        {
+            return null;
+        }
+
+        var later = PendingSnoozeStore.Find(item.Id) ?? item.SnoozedUntil;
+        if (later is not { } until)
+        {
+            return null;
+        }
+
+        var utc = until.Kind == DateTimeKind.Local ? until.ToUniversalTime() : DateTime.SpecifyKind(until, DateTimeKind.Utc);
+
+        return utc > DateTime.UtcNow ? TimeOnly.FromDateTime(utc.ToLocalTime()) : null;
+    }
+
     private static TimeOnly? NextFireTimeToday(ReminderResponse item)
     {
         if (item.NotifyAt is not { } notifyAt)

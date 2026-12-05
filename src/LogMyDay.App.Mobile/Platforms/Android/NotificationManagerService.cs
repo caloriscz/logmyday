@@ -318,6 +318,31 @@ public class NotificationManagerService : INotificationManagerService
             {
                 System.Diagnostics.Debug.WriteLine($"Show: failed to create Mark Done action — {ex.Message}");
             }
+
+            // "Later" action — moves the notification by the delay chosen in Settings without
+            // opening the app. Offered only while that time is still today, as the server requires.
+            try
+            {
+                var minutes = ReminderLaterSettings.Minutes;
+                if (ReminderLaterSettings.IsLaterToday(DateTime.UtcNow.AddMinutes(minutes)))
+                {
+                    var laterIntent = new Intent(context, typeof(ReminderLaterReceiver));
+                    laterIntent.PutExtra(TitleKey, title ?? string.Empty);
+                    laterIntent.PutExtra(MessageKey, message ?? string.Empty);
+                    laterIntent.PutExtra(NotificationIdKey, payload!.NotificationId);
+                    laterIntent.PutExtra(TodoItemIdKey, payload.TodoItemId!.Value);
+                    laterIntent.PutExtra(ReminderLaterReceiver.MinutesKey, minutes);
+                    var laterPendingIntent = PendingIntent.GetBroadcast(context, pendingIntentId++, laterIntent, pendingIntentFlags);
+                    if (laterPendingIntent != null)
+                    {
+                        builder.AddAction(0, $"Later {ReminderLaterSettings.Label(minutes)}", laterPendingIntent);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Show: failed to create Later action — {ex.Message}");
+            }
         }
         else if (isPeriodicNotification)
         {

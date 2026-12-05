@@ -36,6 +36,27 @@
             </div>
         </div>
 
+        <!-- Reminder notifications -->
+        <div class="mb-6">
+            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 px-2">Reminders</h2>
+            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xs overflow-hidden">
+                <div class="p-4">
+                    <div class="font-semibold text-gray-900 dark:text-white">Later on the notification</div>
+                    <small class="text-gray-600 dark:text-gray-400">How far the notification's Later button moves a reminder, within today.</small>
+                    <div class="mt-3 grid grid-cols-4 gap-2">
+                        @foreach (var minutes in ReminderLaterSettings.Choices)
+                        {
+                            <button type="button"
+                                    class="@ChoiceButtonClass(minutes == laterMinutes)"
+                                    @onclick="@(() => SetLaterMinutes(minutes))">
+                                <div class="py-2 text-xs font-medium">@ReminderLaterSettings.Label(minutes)</div>
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Account Settings -->
         <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 px-2">Data</h2>
         <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xs overflow-hidden divide-y divide-gray-200 dark:divide-gray-700 mb-6">
@@ -166,6 +187,7 @@
     private bool isLoggingOut;
     private bool _isAdmin;
     private AppTheme currentTheme = AppTheme.System;
+    private int laterMinutes = ReminderLaterSettings.Minutes;
 
     private readonly List<ThemeOption> themeOptions = new()
     {
@@ -196,10 +218,11 @@
         }
     }
 
-    private string GetThemeButtonClass(AppTheme theme)
+    private string GetThemeButtonClass(AppTheme theme) => ChoiceButtonClass(theme == currentTheme);
+
+    private static string ChoiceButtonClass(bool isSelected)
     {
         var baseClasses = "relative rounded-lg border-2 transition-all duration-200";
-        var isSelected = theme == currentTheme;
 
         if (isSelected)
         {
@@ -221,6 +244,13 @@
         {
             Logger?.LogError(ex, "Failed to set theme");
         }
+    }
+
+    // Applies to the notifications shown from now on; the button's label shows the delay.
+    private void SetLaterMinutes(int minutes)
+    {
+        ReminderLaterSettings.Minutes = minutes;
+        laterMinutes = ReminderLaterSettings.Minutes;
     }
 
     private void NavigateTo(string url)

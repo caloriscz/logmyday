@@ -67,6 +67,7 @@ public class AlarmHandler : BroadcastReceiver
         var show = true; // fail-open default
         string? suppressReason = null;
         string? failReason = null;
+        var rearmedLater = false;
 
         try
         {
@@ -123,6 +124,16 @@ public class AlarmHandler : BroadcastReceiver
                         show = false;
                         suppressReason = "out-of-window";
                     }
+                    else if (item.SnoozedUntil is { } later && later.ToUniversalTime() > DateTime.UtcNow.AddMinutes(1)
+                             && ResolveScheduler(services) is { } scheduler)
+                    {
+                        // Moved to later today elsewhere (the web, MCP, another phone) after this
+                        // alarm was armed: arm it for then instead of showing it now.
+                        scheduler.ScheduleItem(item);
+                        rearmedLater = true;
+                        show = false;
+                        suppressReason = "moved-later";
+                    }
                     else
                     {
                         // Title/notes were snapshotted into the intent when the alarm was armed —
@@ -158,8 +169,12 @@ public class AlarmHandler : BroadcastReceiver
                 DiagnosticStore.Instance?.Record("reminder-diag",
                     $"event=fire-suppressed itemId={todoItemId} reason={suppressReason} surface=mobile");
 
-                // Drop the now-stale local alarm/snapshot so it can't fire again.
-                ReminderNotificationScheduler.Instance?.CancelItem(todoItemId);
+                // Drop the now-stale local alarm/snapshot so it can't fire again, unless it was
+                // just armed for its later time.
+                if (!rearmedLater)
+                {
+                    ReminderNotificationScheduler.Instance?.CancelItem(todoItemId);
+                }
             }
         }
         finally
@@ -167,4 +182,9 @@ public class AlarmHandler : BroadcastReceiver
             pendingResult?.Finish();
         }
     }
+
+    // The scheduler is a DI singleton; a process woken for the alarm may not have created it yet.
+    private static ReminderNotificationScheduler? ResolveScheduler(IServiceProvider? services)
+        => ReminderNotificationScheduler.Instance
+           ?? services?.GetService(typeof(ReminderNotificationScheduler)) as ReminderNotificationScheduler;
 }
