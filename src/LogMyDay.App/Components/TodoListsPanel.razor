@@ -256,7 +256,9 @@ else
                                  @ondragover="() => _dragOverItem = item"
                                  @ondrop="() => OnDropItemAsync(item, listId)"
                                  @ondragend="() => { _draggingItem = null; _dragOverItem = null; _dragFromListId = 0; }">
-                                <i class="bi bi-grip-vertical mt-0.5 shrink-0 cursor-grab text-gray-300 dark:text-slate-600 select-none @(_filter.IsActive ? "invisible" : "")"></i>
+                                <span class="mt-0.5 shrink-0 cursor-grab text-gray-300 dark:text-slate-600 select-none @(_filter.IsActive ? "invisible" : "")" aria-hidden="true">
+                                    <Icon Name="grip-vertical" Class="h-4 w-4" />
+                                </span>
                                 <input type="checkbox"
                                        class="mt-0.5 h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-800 dark:focus:ring-offset-slate-900 cursor-pointer"
                                        checked="@item.IsDone"
@@ -882,14 +884,14 @@ else
                 {
                     <div class="flex gap-3">
                         <button type="button"
-                                class="flex-1 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors @(_quickBoolValue == true ? "border-green-500 bg-green-500 text-white" : "border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-green-50 dark:hover:bg-green-500/10")"
+                                class="flex-1 inline-flex items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition-colors @(_quickBoolValue == true ? "border-green-500 bg-green-500 text-white" : "border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-green-50 dark:hover:bg-green-500/10")"
                                 @onclick="() => _quickBoolValue = true">
-                            <i class="bi bi-check-lg me-1"></i>Yes
+                            <Icon Name="check" Class="me-1 h-4 w-4" />Yes
                         </button>
                         <button type="button"
-                                class="flex-1 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors @(_quickBoolValue == false ? "border-rose-500 bg-rose-500 text-white" : "border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-rose-50 dark:hover:bg-rose-500/10")"
+                                class="flex-1 inline-flex items-center justify-center rounded-xl border px-4 py-3 text-sm font-semibold transition-colors @(_quickBoolValue == false ? "border-rose-500 bg-rose-500 text-white" : "border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-slate-200 hover:bg-rose-50 dark:hover:bg-rose-500/10")"
                                 @onclick="() => _quickBoolValue = false">
-                            <i class="bi bi-x-lg me-1"></i>No
+                            <Icon Name="x" Class="me-1 h-4 w-4" />No
                         </button>
                     </div>
                 }
