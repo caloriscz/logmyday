@@ -7,6 +7,8 @@
 @inject IPageTitleService PageTitleService
 @inject IChartDataService ChartDataService
 @inject IChartPreferencesService PreferencesService
+@inject IUserPreferencesService UserPreferencesService
+@inject ILogger<Charts> Logger
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
@@ -204,6 +206,9 @@
     /// <summary>Selected date range filter (all, year, month, or last N days).</summary>
     private string selectedDateRange = ChartConstants.DateRangeAll;
 
+    /// <summary>The user's time zone: the last N days end on the user's today, not the server's.</summary>
+    private TimeZoneInfo userTimeZone = TimeZoneInfo.Local;
+
     // Chart state
     /// <summary>Indicates whether chart data is currently being loaded.</summary>
     private bool isLoading;
@@ -292,6 +297,15 @@
     /// </summary>
     private async Task LoadInitialDataAsync()
     {
+        try
+        {
+            userTimeZone = (await UserPreferencesService.GetAsync()).TimeZone;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load user preferences, using the server's time zone");
+        }
+
         var (tags, typeNames) = await ChartDataService.GetNumericTagsAsync();
         numericTags = tags;
         inputTypeNames = typeNames;
@@ -490,7 +504,7 @@
             // Apply date filter
             foreach (var series in allSeriesData)
             {
-                series.DataPoints = ChartDataService.ApplyDateFilter(series.DataPoints, selectedDateRange);
+                series.DataPoints = ChartDataService.ApplyDateFilter(series.DataPoints, selectedDateRange, LogMyDay.UI.Services.UserClock.Today(userTimeZone));
             }
 
             allSeriesData = allSeriesData.Where(s => s.DataPoints.Any()).ToList();

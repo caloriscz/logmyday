@@ -112,14 +112,14 @@ public class ChartDataService : IChartDataService
         return new ChartDataResult(seriesData, availableYears, availableMonths);
     }
 
-    public List<ChartDataPoint> ApplyDateFilter(List<ChartDataPoint> data, string dateRange)
+    public List<ChartDataPoint> ApplyDateFilter(List<ChartDataPoint> data, string dateRange, DateTime today)
     {
         if (dateRange == ChartConstants.DateRangeAll)
         {
             return data;
         }
 
-        var today = DateTime.Today;
+        today = today.Date;
 
         if (dateRange == ChartConstants.DateRangeLastMonth)
         {

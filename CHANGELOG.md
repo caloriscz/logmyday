@@ -50,6 +50,7 @@ All notable changes to this project will be documented in this file. The format 
   - The sign-in page shows only its own messages. Before, a link could put any text in its error box.
   - The local deployment (Cake, Web Deploy) keeps the `Logs` folder at the root of the site on the server. Before, every deployment deleted the server's log files.
   - The web app's reminder and todo panels take "today" from your time zone. Before, on a server in another time zone (such as a container in UTC), they showed the server's day as today near midnight, and a completion then counted for the server's day. The Scan page's new activity and the new items' "monitor from" date also use your day.
+  - Reports and Charts end their date ranges on your today, in your time zone: the default month of both exports, the Last Month / Quarter / Year presets, a cleared date picker, and the Charts' last 30, 90 and 365 days. Before, they ended on the server's day.
   - The Backup page's Danger Zone buttons read **Clear My Data** and **Delete My Data**. Before, they read "Clear All Data" and "Delete All Data", though only your own data is cleared.
 
 ## v0.7.3 — 2026‑11‑26
