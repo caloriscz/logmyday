@@ -50,6 +50,18 @@ public class TailwindClassTests
             + string.Join("\n", findings));
     }
 
+    [Fact]
+    public void NoPageUsesABootstrapClass()
+    {
+        var findings = ClassScanner.FindUsesOf(BootstrapClasses.Names)
+            .OrderBy(f => f, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.True(findings.Count == 0,
+            "Neither app loads Bootstrap, so these classes get at most a stray rule from app.css. Use Tailwind classes or the app's components (form-input, form-checkbox, card, btn...):\n"
+            + string.Join("\n", findings));
+    }
+
     [TailwindBuiltFact]
     public void EveryExceptionIsStillNeeded()
     {

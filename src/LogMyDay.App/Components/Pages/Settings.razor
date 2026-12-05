@@ -13,7 +13,7 @@
 
 <PageTitle>Settings - LogMyDay</PageTitle>
 
-<div class="container-fluid py-4">
+<div class="px-1 pb-4 sm:px-2 md:px-0">
     @if (!_isAdmin)
     {
         <div class="alert alert-danger flex items-start gap-2">
@@ -38,7 +38,7 @@
     }
     else
     {
-        <div class="row">
+        <div>
             <div class="mx-auto lg:w-2/3 xl:w-1/2">
                 <h1 class="mb-4 flex items-center gap-2 text-2xl font-semibold text-gray-900 dark:text-slate-100">
                     <Icon Name="cog" Class="h-6 w-6" />
@@ -67,7 +67,7 @@
                         <form @onsubmit="SaveSettings" @onsubmit:preventDefault>
                             <div class="mb-3">
                                 <div class="flex items-center gap-2">
-                                    <input class="form-check-input" type="checkbox" id="aiEnabled"
+                                    <input class="form-checkbox" type="checkbox" id="aiEnabled"
                                            @bind="_settings.Enabled" />
                                     <label for="aiEnabled">
                                         <strong>Enable AI Assistant</strong>
@@ -80,7 +80,7 @@
                                 <label for="apiKey" class="form-label">
                                     <strong>API Key</strong>
                                 </label>
-                                <input type="password" class="form-control" id="apiKey"
+                                <input type="password" class="form-input" id="apiKey"
                                        @bind="_apiKeyInput"
                                        placeholder="@_currentSettings?.ApiKeyMasked" />
                                 <small class="text-gray-500 dark:text-slate-400">
@@ -138,7 +138,7 @@
                                 <label for="maxMessages" class="form-label">
                                     <strong>Max Conversation Messages</strong>
                                 </label>
-                                <input type="number" class="form-control" id="maxMessages"
+                                <input type="number" class="form-input" id="maxMessages"
                                        @bind="_settings.MaxConversationMessages"
                                        min="5" max="100" />
                                 <small class="text-gray-500 dark:text-slate-400">
