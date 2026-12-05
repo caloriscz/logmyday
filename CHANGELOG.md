@@ -39,6 +39,8 @@ All notable changes to this project will be documented in this file. The format 
   - Clearing your data removes everything you logged and set up: reminders, colour schemes, day locks and the event log stayed before, and the API and MCP clear also left todo lists. The units and input types stay.
   - An admin's clear and backup of another user's data (`DELETE /api/backup/clear`, the MCP tools `admin_clear_all_data` and `admin_export_backup`) work on that user's data.
   - A new installation starts on an empty SQLite file. Before, the oldest migrations failed on SQLite, so only databases created by older versions worked.
+  - A page opened over plain HTTP, where the app has no HTTPS address to redirect to, answers 400 with a page saying that LogMyDay needs HTTPS and what a reverse proxy has to send. Before, the sign-in page answered 500 with an empty page.
+  - The Docker image builds. The `Dockerfile` copied the sources into the wrong folder and left out the MCP project, so `docker compose up --build` failed.
   - A deleted user's web sign-in ends with their next request. Before, their cookie stayed valid for up to 30 days, and their next request created a new, empty database for them.
   - A changed or reset password ends the web sign-ins made with the old one; before, they went on for up to 30 days, and longer while they were used. Changing your own password on the Profile page keeps the browser you do it in signed in. Sign-ins from before this version end once.
   - A changed admin right applies from the next request. Before, a web sign-in kept the right it began with.
@@ -47,8 +49,7 @@ All notable changes to this project will be documented in this file. The format 
   - Changing your own password needs the current one, an admin's too. Before, an admin's open session was enough to change the admin's password.
   - The sign-in page shows only its own messages. Before, a link could put any text in its error box.
   - The local deployment (Cake, Web Deploy) keeps the `Logs` folder at the root of the site on the server. Before, every deployment deleted the server's log files.
-  - A page opened over plain HTTP, where the app has no HTTPS address to redirect to, answers 400 with a page saying that LogMyDay needs HTTPS and what a reverse proxy has to send. Before, the sign-in page answered 500 with an empty page.
-  - The Docker image builds. The `Dockerfile` copied the sources into the wrong folder and left out the MCP project, so `docker compose up --build` failed.
+  - The web app's reminder and todo panels take "today" from your time zone. Before, on a server in another time zone (such as a container in UTC), they showed the server's day as today near midnight, and a completion then counted for the server's day. The Scan page's new activity and the new items' "monitor from" date also use your day.
 
 ## v0.7.3 — 2026‑11‑26
 

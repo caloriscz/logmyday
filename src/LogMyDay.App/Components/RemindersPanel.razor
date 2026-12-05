@@ -2,6 +2,7 @@
 @using LogMyDay.Domain.Enums
 @using LogMyDay.Shared.DTOs
 @using LogMyDay.Shared.Interfaces
+@using LogMyDay.UI.Services
 @using Refit
 @implements IDisposable
 
@@ -9,11 +10,12 @@
 @inject LogMyDay.UI.Services.SaveNotices SaveNotices
 @inject IActivityApi ActivityApi
 @inject IRecordApi RecordApi
+@inject LogMyDay.App.Services.IUserPreferencesService UserPreferencesService
 @inject IJSRuntime JS
 @inject ILogger<RemindersPanel> Logger
 
 @{
-    var effectiveDate = SelectedDate?.Date ?? DateTime.Today;
+    var effectiveDate = EffectiveDate;
     var activeItems = _reminders?
         .Where(i => !i.IsDone && (!i.IsSkipped || i.IsTagDayLocked) && !IsOutsideMonitoringWindow(i, effectiveDate))
         .OrderBy(i => i.NotifyAt ?? TimeOnly.MaxValue)
@@ -79,6 +81,7 @@
                         <ReminderTodoItem Item="item"
                                           IsOverdue="false"
                                           IsBusy="_isBusy"
+                                          TimeZone="_timeZone"
                                           OnComplete="CompleteItemAsync"
                                           OnSkip="SkipItemAsync"
                                           OnEdit="OpenEditItemModal" />
@@ -95,6 +98,7 @@
                             <ReminderTodoItem Item="item"
                                               IsCompleted="true"
                                               IsBusy="_isBusy"
+                                              TimeZone="_timeZone"
                                               OnReopen="ReopenItemAsync"
                                               OnEdit="OpenEditItemModal" />
                         }
@@ -333,6 +337,12 @@
     [Parameter] public DateTime? SelectedDate { get; set; }
 
     private DateTime? _prevSelectedDate;
+
+    // "Today" and a completion's noon are the user's, in the user's time zone, not the server's.
+    private TimeZoneInfo _timeZone = TimeZoneInfo.Local;
+
+    private DateTime EffectiveDate => SelectedDate?.Date ?? UserClock.Today(_timeZone);
+
     private IList<ReminderResponse>? _reminders;
     private IList<TagResponse>? _allTags;
     private string? _loadError;
@@ -378,6 +388,7 @@
     protected override async Task OnInitializedAsync()
     {
         _prevSelectedDate = SelectedDate;
+        await LoadTimeZoneAsync();
         await LoadDataAsync();
         _refreshTimer = new System.Threading.Timer(
             async _ => await InvokeAsync(async () =>
@@ -403,6 +414,18 @@
     }
 
     public void Dispose() => _refreshTimer?.Dispose();
+
+    private async Task LoadTimeZoneAsync()
+    {
+        try
+        {
+            _timeZone = (await UserPreferencesService.GetAsync()).TimeZone;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load user preferences, using the server's time zone");
+        }
+    }
 
     private async Task LoadDataAsync()
     {
@@ -434,7 +457,7 @@
         _isEditingItem = false;
         _booleanBoolValue = null;
         _editIntValue = null;
-        _itemForm = new ReminderRequest { Title = string.Empty, MonitorFromDate = DateOnly.FromDateTime(DateTime.Today) };
+        _itemForm = new ReminderRequest { Title = string.Empty, MonitorFromDate = DateOnly.FromDateTime(UserClock.Today(_timeZone)) };
         _itemModalError = null;
         _showItemModal = true;
     }
@@ -561,7 +584,7 @@
         _isBusy = true;
         try
         {
-            var doneAt = recordId == null ? EffectiveDoneAt() : LogMyDay.UI.Services.RecordCompletionTime.DoneAt(SelectedDate?.Date ?? DateTime.Today);
+            var doneAt = recordId == null ? EffectiveDoneAt() : RecordCompletionTime.DoneAt(EffectiveDate, _timeZone);
             var completed = await ReminderApi.CompleteReminder(item.Id, new ReminderCompleteRequest { DoneAt = doneAt, CompletionValue = completionValue, RecordId = recordId });
             SaveNotices.Show(null, completed.Reminders);
         }
@@ -686,8 +709,7 @@
         StateHasChanged();
     }
 
-    private DateTime EffectiveDoneAt() =>
-        DateTime.SpecifyKind((SelectedDate?.Date ?? DateTime.Today).AddHours(12), DateTimeKind.Local).ToUniversalTime();
+    private DateTime EffectiveDoneAt() => UserClock.NoonUtc(EffectiveDate, _timeZone);
 
     // Record types: a reminder on one completes through its record form, done when the record is
     // saved; closing the form leaves it open.
@@ -715,7 +737,7 @@
 
     private bool IsRecordType(int? tagId) => tagId is int id && _recordTypes.Any(t => t.Id == id);
 
-    private DateTime RecordTime() => LogMyDay.UI.Services.RecordCompletionTime.RecordTime(SelectedDate?.Date ?? DateTime.Today);
+    private DateTime RecordTime() => RecordCompletionTime.RecordTime(EffectiveDate, _timeZone);
 
     private async Task CompleteWithRecord(RecordResponse? record)
     {
