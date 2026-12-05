@@ -38,6 +38,7 @@ All notable changes to this project will be documented in this file. The format 
 
   - Clearing your data removes everything you logged and set up: reminders, colour schemes, day locks and the event log stayed before, and the API and MCP clear also left todo lists. The units and input types stay.
   - An admin's clear and backup of another user's data (`DELETE /api/backup/clear`, the MCP tools `admin_clear_all_data` and `admin_export_backup`) work on that user's data.
+  - A todo's start and due date save with a date alone, on the web and in the mobile app. Each has a date and a time field; a new date's time starts at the next full hour (06:34 → 07:00) and can be changed. Before, a date without a time was refused as an invalid value. The times only order the items: no notification fires at them.
   - A new installation starts on an empty SQLite file. Before, the oldest migrations failed on SQLite, so only databases created by older versions worked.
   - A page opened over plain HTTP, where the app has no HTTPS address to redirect to, answers 400 with a page saying that LogMyDay needs HTTPS and what a reverse proxy has to send. Before, the sign-in page answered 500 with an empty page.
   - Docker: the container writes its log to the console (`docker logs`) and to daily files on the `logmyday-logs` volume. Before, the image had no log settings and the container logged nothing, not even why a start failed. Any start whose configuration names no Serilog sinks, such as one without `appsettings.json`, now logs as `appsettings.json.dist` does.

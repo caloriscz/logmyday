@@ -1,0 +1,77 @@
+@using System.Globalization
+@using LogMyDay.UI.Services
+
+@* A date and its time, as two inputs bound to one value. A date alone is valid: its time starts at the
+   next full hour, which the user can change. A datetime-local input refused a date without a time,
+   so its form could not be saved. *@
+<div class="grid grid-cols-2 gap-2">
+    <input type="date"
+           class="@InputClass"
+           aria-label="@($"{Label} date")"
+           value="@(Value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "")"
+           @onchange="OnDateChanged" />
+    <input type="time"
+           class="@InputClass disabled:opacity-50"
+           aria-label="@($"{Label} time")"
+           value="@(Value?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "")"
+           disabled="@(Value is null)"
+           @onchange="OnTimeChanged" />
+</div>
+
+@code {
+    [Parameter] public DateTime? Value { get; set; }
+    [Parameter] public EventCallback<DateTime?> ValueChanged { get; set; }
+
+    /// <summary>The field's name, for the inputs' accessible labels.</summary>
+    [Parameter] public string Label { get; set; } = "";
+
+    [Parameter] public string InputClass { get; set; } = "";
+
+    /// <summary>The user's time zone, for the default time; without one, the app's clock (the
+    /// mobile app, which runs in the user's zone).</summary>
+    [Parameter] public TimeZoneInfo? TimeZone { get; set; }
+
+    /// <summary>The time a new date starts with: the next full hour after now (06:34 → 07:00; after
+    /// 23:00, 00:00).</summary>
+    public static TimeOnly NextFullHour(DateTime now) => new TimeOnly(now.Hour, 0).AddHours(1);
+
+    /// <summary>The value once the date input reads date (yyyy-MM-dd; empty clears it). A value keeps
+    /// its time; a new one starts at the next full hour after now.</summary>
+    public static DateTime? WithDate(DateTime? value, string? date, DateTime now)
+    {
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+        {
+            return null;
+        }
+
+        var time = value is DateTime current ? TimeOnly.FromDateTime(current) : NextFullHour(now);
+
+        return day.ToDateTime(time);
+    }
+
+    /// <summary>The value once the time input reads time (HH:mm). Without a date, or with the time
+    /// emptied, the value stays, so a date always saves with a time.</summary>
+    public static DateTime? WithTime(DateTime? value, string? time)
+    {
+        if (value is not DateTime current || !TimeOnly.TryParse(time, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return value;
+        }
+
+        return DateOnly.FromDateTime(current).ToDateTime(parsed);
+    }
+
+    private Task OnDateChanged(ChangeEventArgs e)
+    {
+        var now = TimeZone is null ? DateTime.Now : UserClock.Now(TimeZone);
+
+        return ValueChanged.InvokeAsync(WithDate(Value, e.Value?.ToString(), now));
+    }
+
+    private Task OnTimeChanged(ChangeEventArgs e)
+    {
+        var value = WithTime(Value, e.Value?.ToString());
+
+        return value == Value ? Task.CompletedTask : ValueChanged.InvokeAsync(value);
+    }
+}

@@ -500,22 +500,18 @@
                                            placeholder="Optional notes" />
                         </div>
                     }
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-4">
                         @if (_currentListForItemModal?.ListType != TodoListType.Reminder)
                         {
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Start date</label>
-                                <input type="datetime-local"
-                                       class="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                                       value="@(_itemForm.StartDate?.ToString("yyyy-MM-ddTHH:mm") ?? "")"
-                                       @onchange="e => _itemForm.StartDate = ParseDateTime(e.Value?.ToString())" />
+                                <DateAndTimeInput @bind-Value="_itemForm.StartDate" Label="Start"
+                                                  InputClass="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                             </div>
                             <div>
                                 <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Due date</label>
-                                <input type="datetime-local"
-                                       class="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
-                                       value="@(_itemForm.DueDate?.ToString("yyyy-MM-ddTHH:mm") ?? "")"
-                                       @onchange="e => _itemForm.DueDate = ParseDateTime(e.Value?.ToString())" />
+                                <DateAndTimeInput @bind-Value="_itemForm.DueDate" Label="Due"
+                                                  InputClass="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                             </div>
                         }
                     </div>
@@ -1562,9 +1558,6 @@
             _isBusy = false;
         }
     }
-
-    private static DateTime? ParseDateTime(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : DateTime.TryParse(value, out var d) ? d : null;
 
     private static DateOnly? ParseDateOnly(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : DateOnly.TryParse(value, out var d) ? d : null;
