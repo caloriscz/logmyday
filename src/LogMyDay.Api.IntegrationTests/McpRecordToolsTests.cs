@@ -202,6 +202,51 @@ public class McpRecordToolsTests : IClassFixture<CustomWebApplicationFactory>
     }
 
     [Fact]
+    public async Task FieldDefaults_AreSetCheckedKeptAndCleared()
+    {
+        await using var client = await WriteClient();
+        var name = Unique("Pressure");
+        static string?[] Defaults(JsonElement type) =>
+            type.GetProperty("fields").EnumerateArray()
+                .Select(f => f.TryGetProperty("defaultValue", out var value) ? value.GetString() : null)
+                .ToArray();
+
+        var type = Ok(await client.CallAsync("create_record_type", new
+        {
+            name,
+            fields = new object[]
+            {
+                new { name = "Systolic", inputTypeId = InputTypeIds.Integer, defaultValue = (object)120 },
+                new { name = "Weight", inputTypeId = InputTypeIds.Decimal, defaultValue = (object)"72.5" },
+                new { name = "Rested", inputTypeId = InputTypeIds.Boolean, defaultValue = (object)true }
+            }
+        }));
+        Assert.Equal(new string?[] { "120", "72.50", "true" }, Defaults(type));
+        var typeId = type.GetProperty("id").GetInt32();
+        var ids = type.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("tagId").GetInt32()).ToArray();
+
+        // A default that doesn't fit its field is refused.
+        Assert.Equal(McpErrorMapper.Invalid, ErrorCode(await client.CallAsync("create_record_type", new
+        {
+            name = Unique("Wrong"),
+            fields = new object[] { new { name = "Systolic", inputTypeId = InputTypeIds.Integer, defaultValue = (object)"high" } }
+        })));
+
+        // Left out, a default is kept; "" clears it; a new input type drops it.
+        var updated = Ok(await client.CallAsync("update_record_type", new
+        {
+            recordType = typeId.ToString(),
+            fields = new object[]
+            {
+                new { tagId = ids[0], name = "Systolic" },
+                new { tagId = ids[1], name = "Weight", defaultValue = (object)"" },
+                new { tagId = ids[2], name = "Rested", inputTypeId = InputTypeIds.String }
+            }
+        }));
+        Assert.Equal(new string?[] { "120", null, null }, Defaults(updated));
+    }
+
+    [Fact]
     public async Task ReadOnlyKey_CannotCreateARecordType()
     {
         await using var client = await McpTestClient.ConnectAsync(_factory, CustomWebApplicationFactory.ReadOnlyKeyToken);
