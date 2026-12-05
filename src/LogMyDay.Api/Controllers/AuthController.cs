@@ -154,9 +154,10 @@ public class AuthController : ControllerBase
 
     [HttpPost("logout")]
     [Authorize(AuthenticationSchemes = "lmd-cookie,basic")]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         var userId = _authService.GetUserId(User);
+        await EndWebSignInsOfTheCookie(cancellationToken);
         await _authService.SignOut(HttpContext);
         _logger.LogInformation("User {UserId} logged out", userId);
 
@@ -171,18 +172,35 @@ public class AuthController : ControllerBase
     // As for login-form. SameSite=Lax keeps the cookie from a form on another site, and without the
     // cookie nothing is signed out.
     [IgnoreAntiforgeryToken]
-    public async Task<IActionResult> LogoutForm()
+    public async Task<IActionResult> LogoutForm(CancellationToken cancellationToken)
     {
         // Also a cookie that is refused, for example one of an old password: it would stay in the
         // browser and be checked on every request until it expires.
         if (Request.Cookies.ContainsKey(CookieSession.CookieName))
         {
             var userId = _authService.GetUserId(User);
+            await EndWebSignInsOfTheCookie(cancellationToken);
             await _authService.SignOut(HttpContext);
             _logger.LogInformation("User {UserId} logged out", userId);
         }
 
         return Redirect("/login");
+    }
+
+    /// <summary>
+    /// A logout with the sign-in cookie ends every web sign-in of the account: other browsers, tabs
+    /// still open and copied cookies are refused from their next request. A logout with Basic auth
+    /// (the CLI) leaves them alone, and a refused cookie has no account to sign out.
+    /// </summary>
+    private async Task EndWebSignInsOfTheCookie(CancellationToken cancellationToken)
+    {
+        var signedInWithTheCookie = User.Identities.Any(identity =>
+            identity.IsAuthenticated && identity.AuthenticationType == CookieSession.AuthenticationScheme);
+
+        if (signedInWithTheCookie && _authService.GetUserId(User) is { } userId)
+        {
+            await _userService.EndWebSignIns(userId, cancellationToken);
+        }
     }
 
     [HttpGet("me")]

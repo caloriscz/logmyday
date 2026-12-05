@@ -278,6 +278,16 @@ public sealed class UserService : IUserService
         _logger.LogInformation("Password reset for user {UserId} by admin {ActorId}", id, actorId);
     }
 
+    public async Task EndWebSignIns(Guid id, CancellationToken cancellationToken)
+    {
+        var user = await GetUserAsync(id, cancellationToken);
+        user.SecurityStamp = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        user.UpdatedUtc = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        _logger.LogInformation("Web sign-ins of user {UserId} ended", id);
+    }
+
     public async Task BeginForgot(string email, string baseUrl, CancellationToken cancellationToken)
     {
         var normalizedEmail = email.ToLowerInvariant().Trim();

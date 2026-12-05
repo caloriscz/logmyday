@@ -101,8 +101,8 @@ internal static class AuthenticationExtensions
 
                     // The cookie lasts for weeks, so the account is looked up on every request. A
                     // deleted account is signed out, and so is a sign-in made with a password the
-                    // account no longer has. Otherwise the request gets the account's current name,
-                    // email and admin right, not those of the sign-in.
+                    // account no longer has or before a logout. Otherwise the request gets the
+                    // account's current name, email and admin right, not those of the sign-in.
                     var claim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
                     var users = context.HttpContext.RequestServices.GetRequiredService<IUserDirectory>();
                     if (!Guid.TryParse(claim, out var userId))
@@ -115,7 +115,7 @@ internal static class AuthenticationExtensions
                     }
                     else if (!CookieSession.IsCurrent(context.Principal!, user))
                     {
-                        Log.Information("Cookie authentication: the password of account {UserId} changed since the sign-in, refusing the cookie", userId);
+                        Log.Information("Cookie authentication: account {UserId} changed its password or logged out since the sign-in, refusing the cookie", userId);
 
                         // Not deleted: this can be an earlier request of the browser that has just
                         // got the new cookie, and the deletion would reach it after that one.
@@ -137,8 +137,9 @@ internal static class AuthenticationExtensions
                 {
                     // The renewal of a cookie past half of its life is decided before
                     // OnValidatePrincipal, and refusing the cookie there doesn't take it back. A
-                    // cookie of an old password would come back renewed, possibly over the new
-                    // cookie of the same browser, so only a cookie the account accepts is renewed.
+                    // cookie of an old password or from before a logout would come back renewed,
+                    // possibly over the new cookie of the same browser, so only a cookie the
+                    // account accepts is renewed.
                     if (context.ShouldRenew)
                     {
                         var users = context.HttpContext.RequestServices.GetRequiredService<IUserDirectory>();

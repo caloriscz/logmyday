@@ -6,6 +6,13 @@ public sealed class User
     public required string Email { get; set; } // unique, normalized
     public string? DisplayName { get; set; }
     public required string PasswordHash { get; set; } // Argon2id encoded string with salt
+
+    /// <summary>
+    /// Changes when every web sign-in of the account has to end, as on logout. Empty until the
+    /// first time. The sign-in cookie holds a hash of it together with the password hash.
+    /// </summary>
+    public string SecurityStamp { get; set; } = string.Empty;
+
     public bool IsAdmin { get; set; }
     public string Culture { get; set; } = "en-US";
     public string TimeZone { get; set; } = "Europe/Vienna";
