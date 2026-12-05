@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using LogMyDay.Api.Application.Interfaces;
 using LogMyDay.Api.Authentication;
 using LogMyDay.Api.Infrastructure.Data;
@@ -182,6 +184,46 @@ public sealed class CookieAuthenticationTests : IDisposable
         Assert.Equal("/login", response.Headers.Location?.OriginalString);
         Assert.Contains(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("lmd.auth=;", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ALogout_EndsTheAccountsOtherWebSignIns()
+    {
+        var (_, _, email) = await CreateUser(isAdmin: false);
+        var here = await SignIn(email, Password);
+        var elsewhere = await SignIn(email, Password);
+        Assert.Equal(HttpStatusCode.OK, (await elsewhere.GetAsync("/api/auth/me")).StatusCode);
+
+        await here.PostAsync("/api/auth/logout-form", content: null);
+
+        // Another browser, a tab still open or a copied cookie: all carry a cookie of before.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.GetAsync("/api/auth/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await (await SignIn(email, Password)).GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ALogoutThroughTheApi_WithTheCookie_EndsTheWebSignInsToo()
+    {
+        var (_, _, email) = await CreateUser(isAdmin: false);
+        var here = await SignIn(email, Password);
+        var elsewhere = await SignIn(email, Password);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await here.PostAsync("/api/auth/logout", content: null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ALogoutWithBasicAuth_LeavesTheWebSignInsAlone()
+    {
+        var (_, _, email) = await CreateUser(isAdmin: false);
+        var browser = await SignIn(email, Password);
+        var cli = Browser();
+        cli.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{email}:{Password}")));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await cli.PostAsync("/api/auth/logout", content: null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/auth/me")).StatusCode);
     }
 
     [Fact]
