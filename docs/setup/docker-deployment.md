@@ -42,21 +42,80 @@ docker inspect --format='{{json .State.Health}}' logmyday-app
 
 The first start creates an administrator with the email in `ADMIN_EMAIL` and the password from `secrets/admin_password.txt` (at least 10 characters); see [First admin](#first-admin).
 
-The service exposes port `9099` by default. Add a reverse proxy (nginx, Traefik, Azure App Gateway) to terminate HTTPS in production.
+The app answers on port `9099` of this computer only (`127.0.0.1`), and it signs you in only over HTTPS. Open it through a reverse proxy that serves HTTPS; see [HTTPS and the reverse proxy](#https-and-the-reverse-proxy).
 
-### Reverse proxy and the MCP endpoint
+## HTTPS and the reverse proxy
 
-The built-in [MCP server](../features/mcp.md) lives on the same port at `/mcp`; nothing extra needs to be exposed. Two proxy requirements apply to that path:
+LogMyDay signs you in only over HTTPS: the sign-in cookie and the protection of its forms refuse plain HTTP. The container speaks plain HTTP on port 9099, so a reverse proxy (nginx, Caddy, Traefik, …) serves the app over HTTPS and passes the requests on. A page opened over plain HTTP answers 400 with a page that says so.
+
+The proxy has to:
+
+- **Pass on the original `Host` header.** The app checks it against `ALLOWED_HOSTS` and calls its own API at that name.
+- **Send `X-Forwarded-Proto: https`**, so that the app knows the browser used HTTPS.
+- **Send `X-Forwarded-For`** with the client's address. The sign-in rate limit and lockout count attempts per address; without it, every client has the proxy's address, and one client's failed attempts block the others.
+- **Pass WebSockets on.** The pages keep a WebSocket open to the server.
+
+`docker-compose.yml` sets `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, which makes the app trust `X-Forwarded-Proto` and `X-Forwarded-For`. It trusts them from whoever sends them: a client that reaches port 9099 directly could claim any address and get around the rate limit and the lockout, or claim HTTPS where there is none. That is why `docker-compose.yml` publishes the port on `127.0.0.1` only. Keep it so:
+
+- **Proxy on the same computer:** pass requests to `http://127.0.0.1:9099`.
+- **Proxy in a container:** put it on `logmyday-network` and pass requests to `http://logmyday-app:9099`.
+- **Proxy on another computer:** publish the port on all interfaces (`"9099:9099"` under `ports`), and let a firewall admit only the proxy's address to port 9099.
+
+The app calls its own API at the address the browser used, such as `https://logmyday.example.com`, so the container has to reach that address too and trust its certificate. A certificate from a public authority such as Let's Encrypt is trusted; a self-signed one is not.
+
+With nginx on the same computer:
+
+```nginx
+# In the http block: what to send as Connection, for WebSockets
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name logmyday.example.com;
+    ssl_certificate     /etc/ssl/logmyday.example.com.crt;
+    ssl_certificate_key /etc/ssl/logmyday.example.com.key;
+
+    location / {
+        proxy_pass         http://127.0.0.1:9099;
+        proxy_http_version 1.1;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header   Upgrade $http_upgrade;
+        proxy_set_header   Connection $connection_upgrade;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+Caddy and Traefik pass on `Host`, send both headers and pass WebSockets on by default; Caddy also gets the certificate itself:
+
+```text
+logmyday.example.com {
+    reverse_proxy 127.0.0.1:9099
+}
+```
+
+Without Docker, set the environment variable `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` for the app behind a proxy, under the same condition: nothing but the proxy reaches the app's port. IIS needs none of this: it serves HTTPS itself.
+
+### The MCP endpoint behind the proxy
+
+The built-in [MCP server](../features/mcp.md) lives on the same port at `/mcp`; nothing extra needs to be exposed. Two more proxy requirements apply to that path:
 
 - **Forward the `Authorization` header** — API keys travel as `Authorization: Bearer lmd_…`. Some proxies strip it by default.
-- **Do not buffer responses** — the endpoint streams server-sent events. With nginx:
+- **Do not buffer responses** — the endpoint streams server-sent events. With nginx, in the same `server` block:
 
 ```nginx
 location /mcp {
-    proxy_pass         http://logmyday-app:9099;
+    proxy_pass         http://127.0.0.1:9099;
     proxy_http_version 1.1;
     proxy_set_header   Authorization $http_authorization;
     proxy_set_header   Host $host;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_buffering    off;
     proxy_cache        off;
     proxy_read_timeout 300s;

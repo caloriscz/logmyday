@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using LogMyDay.Api.Authentication;
+using Microsoft.AspNetCore.Components.Endpoints;
 
 namespace LogMyDay.App.Extensions;
 
@@ -79,6 +80,64 @@ internal static class MiddlewareExtensions
         return string.Create(CultureInfo.InvariantCulture,
             $"argon2;dur={verifyMs:0.0}, lookup;dur={lookupMs:0.0}, total;dur={totalMs:0.0}");
     }
+
+    /// <summary>
+    /// Pages need HTTPS: the sign-in cookie and antiforgery refuse plain HTTP, and the sign-in page
+    /// used to answer a bare 500. A page requested over plain HTTP, which UseHttpsRedirection had no
+    /// HTTPS port to send elsewhere, gets a page that says why instead. Behind a reverse proxy that
+    /// terminates TLS the request counts as HTTPS once the app trusts the proxy's X-Forwarded-Proto
+    /// (ASPNETCORE_FORWARDEDHEADERS_ENABLED). The API, the MCP endpoint, the health check and static
+    /// files are left as they are. Runs after routing, which tells a page from the rest.
+    /// </summary>
+    internal static IApplicationBuilder UseHttpsRequiredPage(this IApplicationBuilder app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.IsHttps || context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>() == null)
+            {
+                await next();
+
+                return;
+            }
+
+            var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
+            logger.LogWarning(
+                "Page {Path} was requested over plain HTTP and refused: LogMyDay needs HTTPS. Behind a reverse proxy that terminates TLS, " +
+                "set ASPNETCORE_FORWARDEDHEADERS_ENABLED=true and have the proxy send X-Forwarded-Proto: https",
+                context.Request.Path);
+
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "text/html; charset=utf-8";
+            context.Response.Headers.CacheControl = "no-store";
+            await context.Response.WriteAsync(HttpsRequiredHtml);
+        });
+
+        return app;
+    }
+
+    internal const string HttpsRequiredHtml = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>LogMyDay needs HTTPS</title>
+        <style>
+        body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; color: #1f2937; }
+        code { background: #f3f4f6; padding: 0 .25rem; border-radius: .25rem; }
+        </style>
+        </head>
+        <body>
+        <h1>LogMyDay needs HTTPS</h1>
+        <p>This page was opened over plain HTTP. LogMyDay signs you in only over HTTPS, so open it at its HTTPS address.</p>
+        <h2>If you run this installation</h2>
+        <p>Put a reverse proxy that serves HTTPS in front of LogMyDay. The proxy has to pass on the original <code>Host</code> header and send
+        <code>X-Forwarded-Proto: https</code> and <code>X-Forwarded-For</code>, and the app has to trust them
+        (<code>ASPNETCORE_FORWARDEDHEADERS_ENABLED=true</code>, which the Docker setup sets), so nothing but the proxy may reach the app's port.</p>
+        <p>See <a href="https://caloriscz.github.io/logmyday/setup/docker-deployment/">Docker Deployment</a> in the LogMyDay documentation.</p>
+        </body>
+        </html>
+        """;
 
     internal static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app)
     {
