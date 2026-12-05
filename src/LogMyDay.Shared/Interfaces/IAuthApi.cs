@@ -31,6 +31,13 @@ public interface IUsersApi
 
     [Delete("/api/users/{id}")]
     Task DeleteUserAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Every user's API keys (admin). Active keys only unless <paramref name="includeInactive"/>.</summary>
+    [Get("/api/users/api-keys")]
+    Task<List<AdminApiKeyDto>> GetApiKeysAsync([Query] bool includeInactive = false, CancellationToken cancellationToken = default);
+
+    [Delete("/api/users/{userId}/api-keys/{keyId}")]
+    Task RevokeApiKeyAsync(Guid userId, int keyId, CancellationToken cancellationToken = default);
 }
 
 public interface IAccountApi

@@ -14,15 +14,18 @@ public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
     private readonly IAuthService _authService;
+    private readonly IApiKeyService _apiKeys;
     private readonly ILogger<UsersController> _logger;
 
     public UsersController(
         IUserService userService,
         IAuthService authService,
+        IApiKeyService apiKeys,
         ILogger<UsersController> logger)
     {
         _userService = userService;
         _authService = authService;
+        _apiKeys = apiKeys;
         _logger = logger;
     }
 
@@ -216,4 +219,39 @@ public class UsersController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Every user's API keys, or one user's, for an admin: owner, name, prefix, scope and dates,
+    /// never the token or its hash. Active keys only unless <paramref name="includeInactive"/>.
+    /// </summary>
+    [HttpGet("api-keys")]
+    [Authorize(Policy = "AdminOnly")]
+    public async Task<ActionResult<IList<AdminApiKeyDto>>> GetApiKeys([FromQuery] Guid? userId, [FromQuery] bool includeInactive, CancellationToken cancellationToken)
+    {
+        return Ok(await _apiKeys.ListAll(userId, includeInactive, cancellationToken));
+    }
+
+    /// <summary>Revokes a user's API key; anything using it is refused from then on. Revoking twice changes nothing.</summary>
+    [HttpDelete("{userId:guid}/api-keys/{keyId:int}")]
+    [Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> RevokeApiKey(Guid userId, int keyId, CancellationToken cancellationToken)
+    {
+        var actorId = _authService.GetUserId(User);
+        if (actorId == null)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            await _apiKeys.Revoke(userId, keyId, cancellationToken);
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+
+        _logger.LogInformation("Admin {ActorId} revoked API key {KeyId} of user {UserId}", actorId.Value, keyId, userId);
+
+        return NoContent();
+    }
 }

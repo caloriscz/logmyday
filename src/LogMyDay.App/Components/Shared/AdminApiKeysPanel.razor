@@ -1,0 +1,194 @@
+@using System.Globalization
+@inject IUsersApi UsersApi
+@inject ILogger<AdminApiKeysPanel> Logger
+
+@*
+    Every user's API keys for an admin, on the Users page: who owns which key, and a way to revoke
+    one when a user leaves or a key may have leaked. The server never sends the token or its hash;
+    a key is recognised by its prefix, as on the owner's Profile page.
+*@
+
+<section class="rounded-xl border border-gray-200 bg-white shadow-xs dark:border-slate-700 dark:bg-slate-900">
+    <div class="flex flex-col gap-3 border-b border-gray-200 px-4 py-4 dark:border-slate-700 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-slate-100">API keys</h2>
+            <p class="text-sm text-gray-500 dark:text-slate-400">Keys that users created on their Profile page for agents and tools. Revoking one refuses anything still using it.</p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-slate-300">
+            <input type="checkbox" class="h-4 w-4 rounded-sm border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-slate-600 dark:bg-slate-800"
+                   checked="@_includeInactive" @onchange="ToggleInactiveAsync" disabled="@_isLoading" />
+            Show revoked and expired
+        </label>
+    </div>
+    <div class="space-y-4 p-4">
+        <StatusAlert Message="@_statusMessage" IsError="@_statusIsError" OnDismiss="() => _statusMessage = null" />
+
+        @if (_isLoading)
+        {
+            <p class="text-sm text-gray-500 dark:text-slate-400">Loading keys…</p>
+        }
+        else if (_keys.Count == 0)
+        {
+            <p class="text-sm text-gray-500 dark:text-slate-400">@(_includeInactive ? "No user has created a key yet." : "No active keys.")</p>
+        }
+        else
+        {
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead>
+                        <tr class="border-b border-gray-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-slate-700 dark:text-slate-400">
+                            <th class="py-2 pr-4">Owner</th>
+                            <th class="py-2 pr-4">Name</th>
+                            <th class="py-2 pr-4">Prefix</th>
+                            <th class="py-2 pr-4">Access</th>
+                            <th class="py-2 pr-4">Created</th>
+                            <th class="py-2 pr-4">Expires</th>
+                            <th class="py-2 pr-4">Last used</th>
+                            <th class="py-2 pr-4">Status</th>
+                            <th class="py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var key in _keys)
+                        {
+                            var status = StatusOf(key);
+                            <tr class="border-b border-gray-100 dark:border-slate-800">
+                                <td class="py-2 pr-4 text-gray-700 dark:text-slate-300">@key.UserEmail</td>
+                                <td class="py-2 pr-4 font-medium text-gray-900 dark:text-slate-100">@key.Name</td>
+                                <td class="py-2 pr-4 font-mono text-xs text-gray-700 dark:text-slate-300">@key.Prefix…</td>
+                                <td class="py-2 pr-4 text-gray-700 dark:text-slate-300">@(key.Scope == ScopeReadWrite ? "Read and write" : "Read-only")</td>
+                                <td class="py-2 pr-4 text-gray-700 dark:text-slate-300">@FormatDate(key.CreatedUtc)</td>
+                                <td class="py-2 pr-4 text-gray-700 dark:text-slate-300">@(key.ExpiresUtc is null ? "Never" : FormatDate(key.ExpiresUtc.Value))</td>
+                                <td class="py-2 pr-4 text-gray-700 dark:text-slate-300">@(key.LastUsedUtc is null ? "Never" : FormatDate(key.LastUsedUtc.Value))</td>
+                                <td class="py-2 pr-4"><span class="@StatusBadgeCss(status)">@status</span></td>
+                                <td class="py-2 text-right">
+                                    @if (status == "Active")
+                                    {
+                                        @if (_pendingRevokeId == key.Id)
+                                        {
+                                            <span class="inline-flex items-center gap-2">
+                                                <span class="text-xs text-gray-600 dark:text-slate-300">Revoke?</span>
+                                                <button type="button" class="@DangerButtonCss" @onclick="() => RevokeAsync(key)" disabled="@_isRevoking">Yes, revoke</button>
+                                                <button type="button" class="@SecondaryButtonCss" @onclick="() => _pendingRevokeId = null" disabled="@_isRevoking">Keep</button>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="@LinkDangerCss" @onclick="() => _pendingRevokeId = key.Id">Revoke</button>
+                                        }
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    private const string SecondaryButtonCss = "inline-flex items-center rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 shadow-xs transition-colors hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700";
+    private const string DangerButtonCss = "inline-flex items-center rounded-md bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-rose-700 disabled:opacity-50";
+    private const string LinkDangerCss = "text-xs font-medium text-rose-600 hover:underline dark:text-rose-400";
+
+    private const string ScopeReadWrite = "ReadWrite";
+
+    private List<AdminApiKeyDto> _keys = new();
+    private bool _includeInactive;
+    private bool _isLoading = true;
+    private bool _isRevoking;
+    private int? _pendingRevokeId;
+    private string? _statusMessage;
+    private bool _statusIsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    /// <summary>Loads the keys again, e.g. after the page deleted a user and with them their keys.</summary>
+    public async Task ReloadAsync()
+    {
+        _pendingRevokeId = null;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _keys = await UsersApi.GetApiKeysAsync(_includeInactive);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load the users' API keys");
+            SetStatus("Could not load the API keys. Reload the page to try again.", isError: true);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task ToggleInactiveAsync(ChangeEventArgs args)
+    {
+        _includeInactive = args.Value is true;
+        _pendingRevokeId = null;
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync(AdminApiKeyDto key)
+    {
+        _isRevoking = true;
+        try
+        {
+            await UsersApi.RevokeApiKeyAsync(key.UserId, key.Id);
+            _pendingRevokeId = null;
+            SetStatus($"Key \"{key.Name}\" of {key.UserEmail} revoked. Anything still using it will be refused from now on.", isError: false);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to revoke API key {KeyId} of user {UserId}", key.Id, key.UserId);
+            SetStatus("The key could not be revoked. Please try again.", isError: true);
+        }
+        finally
+        {
+            _isRevoking = false;
+        }
+    }
+
+    private void SetStatus(string message, bool isError)
+    {
+        _statusMessage = message;
+        _statusIsError = isError;
+    }
+
+    private static string StatusOf(AdminApiKeyDto key)
+    {
+        if (key.RevokedUtc is not null)
+        {
+            return "Revoked";
+        }
+
+        if (key.ExpiresUtc is not null && key.ExpiresUtc <= DateTime.UtcNow)
+        {
+            return "Expired";
+        }
+
+        return "Active";
+    }
+
+    private static string StatusBadgeCss(string status) => status switch
+    {
+        "Active" => "inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200",
+        "Expired" => "inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/20 dark:text-amber-200",
+        _ => "inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-slate-700 dark:text-slate-300"
+    };
+
+    // Day precision, in UTC, as the Profile page's key list shows it.
+    private static string FormatDate(DateTime utc) => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+}

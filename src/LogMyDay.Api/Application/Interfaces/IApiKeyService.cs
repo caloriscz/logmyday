@@ -14,6 +14,12 @@ public interface IApiKeyService
 
     Task<IList<ApiKeyDto>> List(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// For admins: every user's keys, or only <paramref name="userId"/>'s, with the owner's e-mail,
+    /// by owner and then newest first. Active keys only unless <paramref name="includeInactive"/>.
+    /// </summary>
+    Task<IList<AdminApiKeyDto>> ListAll(Guid? userId, bool includeInactive, CancellationToken cancellationToken);
+
     /// <summary>Revokes a key the user owns. Revoking an already revoked key is a no-op.</summary>
     Task Revoke(Guid userId, int keyId, CancellationToken cancellationToken);
 

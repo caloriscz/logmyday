@@ -79,7 +79,7 @@ Tools are grouped by feature. Names are `verb_noun`; the agent sees a descriptio
 | Backup | `get_backup_info`, `export_secure_backup`, `validate_backup`, `restore_secure_backup`, `clear_user_data` |
 | Excel | `preview_export`, `get_oldest_activity_date`, `generate_export` (the workbook comes back as an embedded file) |
 | You | `get_me`, `update_my_preferences` |
-| Admin | `admin_list_users`, `admin_create_user`, `admin_update_user`, `admin_delete_user`, `admin_reset_password`, `admin_get_ai_settings`, `admin_update_ai_settings`, `admin_export_backup`, `admin_clear_all_data` |
+| Admin | `admin_list_users`, `admin_create_user`, `admin_update_user`, `admin_delete_user`, `admin_reset_password`, `admin_get_ai_settings`, `admin_update_ai_settings`, `admin_list_api_keys`, `admin_revoke_api_key`, `admin_export_backup`, `admin_clear_all_data` |
 
 **Resources** (for clients that attach context rather than call tools): `logmyday://tags`, `logmyday://tags/{id}`, `logmyday://tag-groups`, `logmyday://option-lists`, `logmyday://units`, `logmyday://input-types`, `logmyday://me`.
 
@@ -190,7 +190,7 @@ After connecting a fresh key with Claude Code, this conversation exercises the w
 - **Keys on REST.** A key also authenticates REST endpoints that don't pin a scheme. `ReadOnlyApiKeyFilter` (an MVC filter on every controller) answers 403 to a read-only key on anything but GET, HEAD and OPTIONS, and the `AdminOnly` policy refuses read-only keys. Endpoints for passwords, keys, imports, restores and database files pin `lmd-cookie,basic`, so no key reaches them; the admin's database and installation endpoints do the same.
 - **Rate limiting.** `UseRateLimiter` runs after authentication; policy `mcp` is a sliding window of 120/min partitioned by key id (by IP when unauthenticated). MCP traffic never draws from the REST `api` bucket.
 - **Serialisation** uses the same `JsonSerializationSettings` as REST (camelCase, enums as names), so tool schemas and results match the API's wire format. Enum arguments come from the Domain enums — one source of truth.
-- **Schema version.** `McpSchemaVersion.Current` (`server_info.mcpSchemaVersion`) is `1.0`; minor bumps are additive, major bumps rename or remove.
+- **Schema version.** `McpSchemaVersion.Current` (`server_info.mcpSchemaVersion`) is `1.1`; minor bumps are additive, major bumps rename or remove.
 - **Tests.** `McpToolContractTests` reflects over every tool (explicit annotations, snake_case names, policy invariants, sentinel parameters, registration, prompt references); `LogMyDay.Api.IntegrationTests/Mcp*Tests` drive the endpoint through the SDK client with seeded keys.
 - **Reverse proxies** must forward the `Authorization` header and must not buffer `/mcp` responses (server-sent events) — see [Docker deployment](../setup/docker-deployment.md).
 
