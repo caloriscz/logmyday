@@ -67,7 +67,7 @@ Where the file lives:
 - The startup log names the file in use: `Database: SQLite, <full path>`.
 - On a hosted installation, prefer an absolute path to a folder outside the site, so that a deployment that syncs the site's folder cannot delete the database.
 
-> SQL Server is no longer supported. To move an existing SQL Server database, export it on v0.7.2 (Backup page, **Export Whole Database**), point `DefaultConnection` at the exported file, and then upgrade: see [Upgrading from v0.7.2](data-and-backup.md#upgrading-from-v072).
+> SQL Server is no longer supported. To move an existing SQL Server database, export it on v0.7.2 or v0.7.3 (Backup page, **Export Whole Database**), point `DefaultConnection` at the exported file, and then upgrade: see [Upgrading from v0.7.2 or v0.7.3](data-and-backup.md#upgrading-from-v072-or-v073).
 
 ### 3. Configure API Base Address
 

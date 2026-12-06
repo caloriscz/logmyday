@@ -18,7 +18,7 @@ The data folder is the folder of the file that `ConnectionStrings:DefaultConnect
 | `logmyday.db` | The **platform database**: accounts, API keys, password resets and the installation's settings. |
 | `users/<user id>.db` | One database per user, with everything that user logged and set up, including their units and their event log. |
 | `snapshots/` | Copies that LogMyDay takes on its own before it changes a database: before a migration, and before a restore. |
-| `logmyday.before-v0.8.0.db` | The original database of an installation upgraded from v0.7.2. See [Upgrading from v0.7.2](#upgrading-from-v072). |
+| `logmyday.before-v0.8.0.db` | The original database of an installation upgraded from v0.7.2 or v0.7.3. See [Upgrading from v0.7.2 or v0.7.3](#upgrading-from-v072-or-v073). |
 | `split-work/`, `restore-work/` | Work folders, empty unless an upgrade or a restore is running. |
 
 SQLite keeps `-wal` and `-shm` files next to a database while it is open. They belong to the database.
@@ -82,12 +82,12 @@ A database file of up to 1 GB can be restored. The Backup page sends it over its
 
 On IIS, request filtering refuses requests over 30,000,000 bytes (about 28.6 MB) by default, with a 404.13 error, before LogMyDay sees them. The `web.config` that publishing puts next to LogMyDay raises the limit (`requestLimits maxAllowedContentLength`) to 1 GB and 1 MB, the largest file and the form around it. If your hosting locks that setting, the site answers every request with a 500.19 error after the update: remove the `<security>` section from the published `web.config` and raise the limit in the hosting's panel instead (to 1074790400 bytes).
 
-## Upgrading from v0.7.2
+## Upgrading from v0.7.2 or v0.7.3
 
-Up to v0.7.2 an installation was one database file with every user's data. v0.8.0 splits that file the first time it starts:
+Up to v0.7.3 an installation was one database file with every user's data. v0.8.0 splits that file the first time it starts:
 
 1. Back up the database file yourself before you upgrade.
-2. Make sure the installation runs **v0.7.2 on SQLite**. An older version is refused with a message to install v0.7.2 first. An installation on SQL Server moves to SQLite on v0.7.2 (Backup → Export Whole Database); in Docker, see [Upgrading a v0.7.2 installation on SQL Server](docker-deployment.md#upgrading-a-v072-installation-on-sql-server).
+2. Make sure the installation runs **v0.7.2 or v0.7.3 on SQLite**. An older version is refused with a message to install v0.7.2 first. An installation on SQL Server moves to SQLite on v0.7.2 or v0.7.3 (Backup → Export Whole Database); in Docker, see [Upgrading a v0.7.2 or v0.7.3 installation on SQL Server](docker-deployment.md#upgrading-a-v072-or-v073-installation-on-sql-server).
 3. Install v0.8.0 and start it. It builds the platform database and one database per user next to the original file, compares the number of rows of every table, and only then puts the new files in place.
 4. The original file stays in the data folder as `logmyday.before-v0.8.0.db`. Keep it until you have checked the upgraded installation; then you can delete it.
 
@@ -99,4 +99,4 @@ What changes for users:
 - Units, quantities and input types are each user's own.
 - Rows that belonged to a deleted user are not carried over. They are listed in the log and stay in the original file.
 
-To go back to v0.7.2, stop the application, remove `logmyday.db`, `users/` and `snapshots/`, rename `logmyday.before-v0.8.0.db` back to `logmyday.db`, and install v0.7.2. Whatever was logged on v0.8.0 is lost.
+To go back, stop the application, remove `logmyday.db`, `users/` and `snapshots/`, rename `logmyday.before-v0.8.0.db` back to `logmyday.db`, and install the version you upgraded from, v0.7.2 or v0.7.3. Whatever was logged on v0.8.0 is lost.

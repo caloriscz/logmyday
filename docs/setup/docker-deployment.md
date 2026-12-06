@@ -163,11 +163,11 @@ volumes:
 
 > 💡 **Tip**: Back up the volume, or use the Backup page's **Export Whole Installation** to download an archive of the database files. See [Data, Backup and Upgrade](data-and-backup.md).
 
-### Upgrading a v0.7.2 installation on SQL Server
+### Upgrading a v0.7.2 or v0.7.3 installation on SQL Server
 
-Up to v0.7.2, the container reached SQL Server through `DB_HOST`, `DB_NAME`, `DB_USER` and the `db_password` secret. This version runs on SQLite only. Before you upgrade:
+Up to v0.7.3, the container reached SQL Server through `DB_HOST`, `DB_NAME`, `DB_USER` and the `db_password` secret. This version runs on SQLite only. Before you upgrade:
 
-1. On v0.7.2, download the database with **Backup → Export Whole Database**.
+1. On v0.7.2 or v0.7.3, download the database with **Backup → Export Whole Database**.
 2. Use the new `docker-compose.yml`, so that `/app/data` is on the `logmyday-data` volume, and put the exported file there under the name that `DB_PATH` gives (`logmyday.db` by default).
 3. Remove `DB_HOST`, `DB_NAME`, `DB_USER` and the `db_password` secret from your configuration.
 
@@ -190,9 +190,9 @@ When the keys are lost, for example with `docker compose down -v`, which deletes
 
 The keys aren't on the `logmyday-data` volume, so neither **Export Whole Installation** nor a backup of that volume contains them. To move an installation to another host with its sign-ins and its stored AI key, back up the `logmyday-keys` volume too. Keep that copy as private as a password: with the keys, anyone can make sign-in cookies for this installation.
 
-### Upgrading from v0.7.2
+### Upgrading from v0.7.2 or v0.7.3
 
-Up to v0.7.2 the keys lived only inside the container, so the first `docker compose up --build -d` with the new `docker-compose.yml` starts with an empty `logmyday-keys` volume and signs everyone out once. To keep the sign-ins and the stored AI key, copy the keys out of the old container before the upgrade and into the new one after it:
+Up to v0.7.3 the keys lived only inside the container, so the first `docker compose up --build -d` with the new `docker-compose.yml` starts with an empty `logmyday-keys` volume and signs everyone out once. To keep the sign-ins and the stored AI key, copy the keys out of the old container before the upgrade and into the new one after it:
 
 ```powershell
 docker cp logmyday-app:/app/DataProtection-Keys ./DataProtection-Keys
