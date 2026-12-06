@@ -5,6 +5,8 @@ using LogMyDay.Api.Security;
 using LogMyDay.Domain.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -48,6 +50,7 @@ public sealed class SingleFileSplitTests : IDisposable
     {
         await SeedSingleFile();
         var sourceRows = Tables(DatabasePath).ToDictionary(t => t, t => Rows(DatabasePath, t));
+        var sourceColumns = Tables(DatabasePath).ToDictionary(t => t, t => Columns(DatabasePath, t));
 
         var report = Split().SplitIfNeeded();
 
@@ -63,14 +66,23 @@ public sealed class SingleFileSplitTests : IDisposable
         }
 
         // The platform database has the accounts and the installation's settings, and no user data.
+        // The columns of v0.7.3 hold what they held; a later migration's column holds what that
+        // migration gives every account.
         Assert.Equal(["LogMyDay_ApiKeys", "LogMyDay_PasswordResets", "LogMyDay_Settings", "LogMyDay_Users"], Tables(DatabasePath));
-        Assert.Equal(sourceRows["LogMyDay_Users"], Rows(DatabasePath, "LogMyDay_Users"));
-        Assert.Equal(sourceRows["LogMyDay_ApiKeys"], Rows(DatabasePath, "LogMyDay_ApiKeys"));
-        Assert.Equal(sourceRows["LogMyDay_PasswordResets"], Rows(DatabasePath, "LogMyDay_PasswordResets"));
+        foreach (var table in new[] { "LogMyDay_Users", "LogMyDay_ApiKeys", "LogMyDay_PasswordResets" })
+        {
+            Assert.Equal(AsText(sourceRows[table], sourceColumns[table]), AsText(Rows(DatabasePath, table), sourceColumns[table]));
+        }
+
+        Assert.All(Rows(DatabasePath, "LogMyDay_Users"), user => Assert.Equal(string.Empty, user["SecurityStamp"]));
         Assert.Equal("Ai:Model", Assert.Single(Rows(DatabasePath, "LogMyDay_Settings"))["Key"]);
 
         var files = new[] { Admin, Alice, Bob }.ToDictionary(u => u, u => Path.Combine(UsersFolder, $"{u}.db"));
         Assert.Equal(files.Values.Order(), Directory.GetFiles(UsersFolder).Order());
+
+        // Every migration after the baseline ran on the new files.
+        AssertMigrated(new PlatformDbContext(Options<PlatformDbContext>(DatabasePath)));
+        Assert.All(files.Values, file => AssertMigrated(new LogMyDayDbContext(Options<LogMyDayDbContext>(file))));
 
         using var model = new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite("Data Source=:memory:").Options);
         foreach (var entityType in model.Model.GetEntityTypes())
@@ -79,9 +91,18 @@ public sealed class SingleFileSplitTests : IDisposable
             var owner = DataOwnership.Map[entityType.ClrType].Owner;
             var isOptionList = table is "LogMyDay_TagOptionLists" or "LogMyDay_TagOptions";
 
+            if (!sourceRows.TryGetValue(table, out var before))
+            {
+                // A table that a later migration added starts empty, as in any upgrade.
+                Assert.All(files.Values, file => Assert.Empty(Rows(file, table)));
+
+                continue;
+            }
+
+            var columns = sourceColumns[table];
             if (owner == DataOwner.Reference)
             {
-                Assert.All(files.Values, file => Assert.Equal(sourceRows[table], Rows(file, table)));
+                Assert.All(files.Values, file => Assert.Equal(AsText(before, columns), AsText(Rows(file, table), columns)));
             }
             else if (owner == DataOwner.PlatformAndUser)
             {
@@ -91,11 +112,11 @@ public sealed class SingleFileSplitTests : IDisposable
             else if (!isOptionList)
             {
                 // Every row is in exactly one user's database, unchanged; only rows of no user are left out.
-                var expected = sourceRows[table].Where(r => !r.TryGetValue("UserId", out var u) || !Same(u, Nobody)).ToList();
-                var split = files.Values.SelectMany(file => Rows(file, table)).OrderBy(Text).ToList();
+                var expected = before.Where(r => !r.TryGetValue("UserId", out var u) || !Same(u, Nobody)).ToList();
+                var split = files.Values.SelectMany(file => Rows(file, table)).ToList();
 
                 Assert.True(expected.Count > 0, $"The test seeds no rows into {table}.");
-                Assert.Equal(expected.OrderBy(Text).Select(Text), split.Select(Text));
+                Assert.Equal(AsText(expected, columns), AsText(split, columns));
 
                 if (expected[0].ContainsKey("UserId"))
                 {
@@ -103,6 +124,8 @@ public sealed class SingleFileSplitTests : IDisposable
                 }
             }
         }
+
+        Assert.All(files.Values, file => Assert.All(Rows(file, "LogMyDay_ReminderDays"), day => Assert.Null(day["SnoozedUntil"])));
 
         Assert.Equal(1, report.LeftBehindRows["LogMyDay_Activities"]);
         Assert.Equal(sourceRows["LogMyDay_Activities"].Count - 1, report.CopiedRows["LogMyDay_Activities"]);
@@ -151,6 +174,32 @@ public sealed class SingleFileSplitTests : IDisposable
         Assert.Equal(["Alice's tag", "Alice's total", "Alice's workout", "Alice's workout: Laps"], await data.Tags.Select(t => t.TagName).OrderBy(n => n).ToListAsync());
         Assert.Equal(1, await data.Activities.CountAsync(a => a.UserId == Alice));
         Assert.Empty(await data.Database.GetPendingMigrationsAsync());
+    }
+
+    /// <summary>The split copies the rows of v0.7.3 as they are into files built up to the baselines.</summary>
+    [Fact]
+    public void TheBaselines_BuildTheTablesOfV073()
+    {
+        Execute(DatabasePath, Schema());
+        var platformPath = Path.Combine(_folder, "platform.db");
+        var dataPath = Path.Combine(_folder, "data.db");
+
+        using (var platform = new PlatformDbContext(Options<PlatformDbContext>(platformPath)))
+        {
+            platform.GetService<IMigrator>().Migrate(SingleFileSplit.PlatformBaseline);
+        }
+
+        using (var data = new LogMyDayDbContext(Options<LogMyDayDbContext>(dataPath)))
+        {
+            data.GetService<IMigrator>().Migrate(SingleFileSplit.UserDataBaseline);
+        }
+
+        var built = Tables(platformPath).Select(t => (Path: platformPath, Table: t))
+            .Concat(Tables(dataPath).Select(t => (Path: dataPath, Table: t)))
+            .DistinctBy(t => t.Table)
+            .ToDictionary(t => t.Table, t => TableInfo(t.Path, t.Table));
+
+        Assert.Equal(Tables(DatabasePath).ToDictionary(t => t, t => TableInfo(DatabasePath, t)), built);
     }
 
     [Fact]
@@ -282,18 +331,66 @@ public sealed class SingleFileSplitTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_folder, "split-work")));
     }
 
+    private static void AssertMigrated(DbContext context)
+    {
+        using (context)
+        {
+            Assert.Empty(context.Database.GetPendingMigrations());
+        }
+    }
+
+    private static DbContextOptions<TContext> Options<TContext>(string path)
+        where TContext : DbContext
+    {
+        return new DbContextOptionsBuilder<TContext>().UseSqlite($"Data Source={path};Pooling=False").Options;
+    }
+
+    /// <summary>The tables of a v0.7.3 database and its migration history, with no rows but the ones its model seeds.</summary>
+    private static string Schema()
+    {
+        return File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "v0.7.3-schema.sql"));
+    }
+
     /// <summary>
-    /// One file with both models and the migration history of v0.7.2: three users with data, a row
-    /// of a user that no longer exists, shared option lists, and settings of both kinds.
+    /// A file of v0.7.3, built from its schema: three users with data, a row of a user that no
+    /// longer exists, shared option lists, and settings of both kinds. The rows are made with this
+    /// version's models and go in with the columns v0.7.3 has.
     /// </summary>
     private async Task SeedSingleFile()
     {
-        await using var db = new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite($"{ConnectionString};Pooling=False").Options);
+        var rowsPath = Path.Combine(_folder, "rows.db");
+        await SeedRows(rowsPath);
+
+        Execute(DatabasePath, Schema());
+
+        using (var connection = new SqliteConnection($"Data Source={DatabasePath};Pooling=False"))
+        {
+            connection.Open();
+            Run(connection, "PRAGMA foreign_keys = OFF;");
+            Run(connection, $"ATTACH DATABASE '{rowsPath}' AS rows;");
+
+            foreach (var table in Tables(DatabasePath))
+            {
+                // A table the schema fills, with v0.7.3's reference rows, keeps them.
+                if (Rows(DatabasePath, table).Count > 0)
+                {
+                    continue;
+                }
+
+                var columns = string.Join(", ", Columns(DatabasePath, table).Select(c => $"\"{c}\""));
+                Run(connection, $"INSERT INTO main.\"{table}\" ({columns}) SELECT {columns} FROM rows.\"{table}\";");
+            }
+        }
+
+        File.Delete(rowsPath);
+    }
+
+    /// <summary>The rows of a single file, in a file of this version's models.</summary>
+    private static async Task SeedRows(string path)
+    {
+        await using var db = new LogMyDayDbContext(Options<LogMyDayDbContext>(path));
         await db.Database.EnsureCreatedAsync();
         var platform = TestPlatform.For(db);
-        await db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE __EFMigrationsHistory (MigrationId TEXT NOT NULL PRIMARY KEY, ProductVersion TEXT NOT NULL);"
-            + $"INSERT INTO __EFMigrationsHistory VALUES ('{SingleFileSplit.LastSingleFileMigration}', '9.0.10');");
         DefaultUnits.Ensure(db);
 
         platform.Users.AddRange(
@@ -370,9 +467,24 @@ public sealed class SingleFileSplitTests : IDisposable
         return stored is string text && Guid.TryParse(text, out var parsed) && parsed == id;
     }
 
-    private static string Text(Dictionary<string, object?> row)
+    /// <summary>The rows with the given columns only, each as one line, in order.</summary>
+    private static List<string> AsText(IEnumerable<Dictionary<string, object?>> rows, IReadOnlyList<string> columns)
     {
-        return string.Join("|", row.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key}={c.Value}"));
+        return rows
+            .Select(row => string.Join("|", columns.Order(StringComparer.Ordinal).Select(c => $"{c}={row[c]}")))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static List<string> Columns(string path, string table)
+    {
+        return Query(path, $"SELECT name FROM pragma_table_info('{table}');").Select(r => (string)r["name"]!).ToList();
+    }
+
+    /// <summary>A table's columns with their types, NOT NULL, defaults and keys.</summary>
+    private static string TableInfo(string path, string table)
+    {
+        return string.Join("; ", Query(path, $"SELECT * FROM pragma_table_info('{table}');").Select(r => string.Join(" ", r.Values)));
     }
 
     private static List<string> ListNames(string path)
@@ -413,6 +525,11 @@ public sealed class SingleFileSplitTests : IDisposable
     {
         using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
         connection.Open();
+        Run(connection, sql);
+    }
+
+    private static void Run(SqliteConnection connection, string sql)
+    {
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();

@@ -28,6 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\LogMyDay.Api\LogMyDay.Api.csproj" />
     <ProjectReference Include="..\LogMyDay.Mcp\LogMyDay.Mcp.csproj" />
     <ProjectReference Include="..\LogMyDay.Shared\LogMyDay.Shared.csproj" />

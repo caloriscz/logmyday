@@ -4,7 +4,9 @@ using LogMyDay.Api.Application.Services;
 using LogMyDay.Domain.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging;
 
 /// <summary>What a split did. The counts are rows per table.</summary>
@@ -26,10 +28,21 @@ public sealed record SplitReport(
 /// when every row is accounted for; the original file is kept under a backup name. On any error
 /// nothing changes.
 /// </summary>
+/// <remarks>
+/// Each new file is built with its context's first migration only, the baseline, which creates the
+/// schema of v0.7.2 and v0.7.3. The rows are copied into it as they are, and then the later
+/// migrations bring it up to date, as they do for an installation that was split before them.
+/// </remarks>
 public sealed class SingleFileSplit
 {
     /// <summary>The last migration of v0.7.2. Only a database at this migration can be split.</summary>
     public const string LastSingleFileMigration = "20261116190252_AddTagTriggers";
+
+    /// <summary>The platform context's migration that builds the platform tables as v0.7.2 had them.</summary>
+    public const string PlatformBaseline = "20261121132654_InitialCreate";
+
+    /// <summary>The data context's migration that builds the data tables as v0.7.2 had them.</summary>
+    public const string UserDataBaseline = "20261121132700_InitialCreate";
 
     /// <summary>Goes between the name and the extension of the original file's backup.</summary>
     public const string BackupSuffix = ".before-v0.8.0";
@@ -176,9 +189,9 @@ public sealed class SingleFileSplit
         var leftBehind = new Dictionary<string, long>();
 
         IModel platformModel;
-        using (var platform = new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseSqlite(ConnectionString(platformPath)).Options))
+        using (var platform = PlatformContext(platformPath))
         {
-            DatabaseUpgrade.Migrate(platform, _databases.SnapshotFolder, _logger);
+            Migrate(platform, PlatformBaseline);
             platformModel = platform.Model;
         }
 
@@ -186,14 +199,16 @@ public sealed class SingleFileSplit
         string? heir;
         using (var target = OpenWithSource(platformPath))
         {
+            var baseline = BaselineTables(target);
+
             Execute(target, "BEGIN;");
-            foreach (var entityType in platformModel.GetEntityTypes())
+            foreach (var entityType in platformModel.GetEntityTypes().Where(t => baseline.Contains(t.GetTableName()!)))
             {
                 var table = entityType.GetTableName()!;
                 var filter = entityType.ClrType == typeof(Setting) ? $"WHERE \"Key\" NOT IN ({Quoted(UserSettingKeys)})" : string.Empty;
 
                 sourceRows[table] = Scalar(target, $"SELECT COUNT(*) FROM src.\"{table}\" {filter};");
-                copiedRows[table] = Copy(target, entityType, filter);
+                copiedRows[table] = Copy(target, table, filter);
                 Expect(table, sourceRows[table], copiedRows[table]);
             }
 
@@ -207,36 +222,86 @@ public sealed class SingleFileSplit
             heir = ReadStrings(target, "SELECT Id FROM main.LogMyDay_Users ORDER BY IsAdmin DESC, CreatedUtc, Id LIMIT 1;").FirstOrDefault();
         }
 
+        using (var platform = PlatformContext(platformPath))
+        {
+            Migrate(platform, null);
+        }
+
         IModel? dataModel = null;
+        HashSet<string> dataBaseline = [];
         foreach (var user in users)
         {
             var path = Path.Combine(work, UserDatabases.FolderName, Path.GetFileName(_databases.GetFilePath(user.Id)));
-            using (var data = new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite(ConnectionString(path)).Options))
+            using (var data = DataContext(path))
             {
-                DatabaseUpgrade.Migrate(data, _databases.SnapshotFolder, _logger);
+                Migrate(data, UserDataBaseline);
                 dataModel = data.Model;
             }
 
-            using var target = OpenWithSource(path);
-            CopyUser(target, dataModel, user.Stored, user.Stored == heir, copiedRows);
+            using (var target = OpenWithSource(path))
+            {
+                dataBaseline = BaselineTables(target);
+                CopyUser(target, dataModel, dataBaseline, user.Stored, user.Stored == heir, copiedRows);
+            }
+
+            using (var data = DataContext(path))
+            {
+                Migrate(data, null);
+            }
         }
 
         if (dataModel != null)
         {
             using var source = Open(_sourcePath, SqliteOpenMode.ReadOnly);
-            Account(source, dataModel, users.Count, sourceRows, copiedRows, leftBehind);
+            Account(source, dataModel, dataBaseline, users.Count, sourceRows, copiedRows, leftBehind);
         }
 
         return new SplitReport(BackupPath, users.Select(u => u.Id).ToList(), sourceRows, copiedRows, leftBehind);
     }
 
-    private void CopyUser(SqliteConnection target, IModel model, string userId, bool isHeir, Dictionary<string, long> copiedRows)
+    private PlatformDbContext PlatformContext(string path)
+    {
+        return new PlatformDbContext(new DbContextOptionsBuilder<PlatformDbContext>().UseSqlite(ConnectionString(path)).Options);
+    }
+
+    private LogMyDayDbContext DataContext(string path)
+    {
+        return new LogMyDayDbContext(new DbContextOptionsBuilder<LogMyDayDbContext>().UseSqlite(ConnectionString(path)).Options);
+    }
+
+    /// <summary>
+    /// Applies a new file's migrations up to the given one, or all of them when it is null. The
+    /// file is in the work folder, so it needs no snapshot: until the split is done, the original
+    /// stays as it is.
+    /// </summary>
+    private void Migrate(DbContext context, string? targetMigration)
+    {
+        var applied = context.Database.GetAppliedMigrations().ToHashSet();
+
+        context.GetService<IMigrator>().Migrate(targetMigration);
+
+        var done = context.Database.GetAppliedMigrations().Where(m => !applied.Contains(m)).ToList();
+        if (done.Count > 0)
+        {
+            _logger.LogInformation("Migrated {Path}: {Migrations}", context.Database.GetDbConnection().DataSource, string.Join(", ", done));
+        }
+    }
+
+    /// <summary>The tables of a new file at its baseline: the tables of v0.7.2 that belong into it.</summary>
+    private static HashSet<string> BaselineTables(SqliteConnection target)
+    {
+        return ReadStrings(target, "SELECT name FROM main.sqlite_master WHERE type = 'table';").ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void CopyUser(SqliteConnection target, IModel model, HashSet<string> baseline, string userId, bool isHeir, Dictionary<string, long> copiedRows)
     {
         Execute(target, "BEGIN;");
 
         // Parents come before the rows that follow them, and tags before the option lists, which
-        // are chosen by the tags that use them.
+        // are chosen by the tags that use them. A table that a later migration adds has no rows
+        // in the original.
         var ordered = model.GetEntityTypes()
+            .Where(t => baseline.Contains(t.GetTableName()!))
             .OrderBy(t => DataOwnership.Map[t.ClrType].Owner == DataOwner.Parent ? 2 : t.ClrType == typeof(TagOptionList) ? 1 : 0)
             .ToList();
 
@@ -258,7 +323,7 @@ public sealed class SingleFileSplit
                 _ => throw new NotSupportedException($"{entityType.DisplayName()} doesn't belong into a user's database.")
             };
 
-            var copied = Copy(target, entityType, filter, ("$user", userId));
+            var copied = Copy(target, table, filter, ("$user", userId));
             copiedRows[table] = copiedRows.GetValueOrDefault(table) + copied;
         }
 
@@ -297,11 +362,11 @@ public sealed class SingleFileSplit
     /// Compares the original file with the new ones, table by table. Every row has to be in a
     /// user's database or be counted as belonging to no user.
     /// </summary>
-    private void Account(SqliteConnection source, IModel model, int userCount, Dictionary<string, long> sourceRows, Dictionary<string, long> copiedRows, Dictionary<string, long> leftBehind)
+    private void Account(SqliteConnection source, IModel model, HashSet<string> baseline, int userCount, Dictionary<string, long> sourceRows, Dictionary<string, long> copiedRows, Dictionary<string, long> leftBehind)
     {
         const string KnownUser = "UserId IN (SELECT Id FROM LogMyDay_Users)";
 
-        foreach (var entityType in model.GetEntityTypes())
+        foreach (var entityType in model.GetEntityTypes().Where(t => baseline.Contains(t.GetTableName()!)))
         {
             var table = entityType.GetTableName()!;
             var ownership = DataOwnership.Map[entityType.ClrType];
@@ -452,11 +517,13 @@ public sealed class SingleFileSplit
     /// <param name="ByHand">What to do by hand when the step cannot be taken back.</param>
     private sealed record PlacementStep(string Name, Action Do, Action Undo, string ByHand);
 
-    /// <summary>Copies the rows of one table from the original file, column by column as the model names them.</summary>
-    private long Copy(SqliteConnection target, IEntityType entityType, string filter, params (string Name, object Value)[] parameters)
+    /// <summary>
+    /// Copies the rows of one table from the original file, with every column the new file has at
+    /// its baseline. The later migrations add theirs afterwards.
+    /// </summary>
+    private long Copy(SqliteConnection target, string table, string filter, params (string Name, object Value)[] parameters)
     {
-        var table = entityType.GetTableName()!;
-        var columns = entityType.GetProperties().Select(p => p.GetColumnName()).ToList();
+        var columns = ReadStrings(target, $"SELECT name FROM pragma_table_info('{table}', 'main');");
 
         var sourceColumns = ReadStrings(target, $"SELECT name FROM pragma_table_info('{table}', 'src');");
         if (sourceColumns.Count == 0)
