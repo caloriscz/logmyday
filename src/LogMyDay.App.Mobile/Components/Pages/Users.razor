@@ -12,7 +12,7 @@
 
 @attribute [Authorize(Policy = "AdminOnly")]
 
-<div class="container-fluid px-6 py-4">
+<div class="px-1 pb-4 sm:px-2 md:px-6">
     <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-2">
         <h2 class="mb-0">User Management</h2>
         <div class="text-gray-500 dark:text-slate-400 text-sm">
@@ -57,7 +57,7 @@
 
                             <div class="mb-3">
                                 <label class="form-label" for="newUserEmail">Email</label>
-                                <InputText id="newUserEmail" @bind-Value="newUser.Email" class="form-control" />
+                                <InputText id="newUserEmail" @bind-Value="newUser.Email" class="form-input" />
                             </div>
 
                             <div class="mb-3">
@@ -84,17 +84,17 @@
 
                             <div class="mb-3">
                                 <label class="form-label" for="newUserDisplayName">Display Name (optional)</label>
-                                <InputText id="newUserDisplayName" @bind-Value="newUser.DisplayName" class="form-control" />
+                                <InputText id="newUserDisplayName" @bind-Value="newUser.DisplayName" class="form-input" />
                             </div>
 
                             <div class="mb-3">
                                 <label class="form-label" for="newUserPassword">Password</label>
-                                <InputText id="newUserPassword" @bind-Value="newUser.Password" type="password" class="form-control" autocomplete="new-password" />
+                                <InputText id="newUserPassword" @bind-Value="newUser.Password" type="password" class="form-input" autocomplete="new-password" />
                                 <div class="form-hint">Minimum 10 characters.</div>
                             </div>
 
                             <div class="flex items-center gap-2 mb-3">
-                                <InputCheckbox id="newUserIsAdmin" @bind-Value="newUser.IsAdmin" class="form-check-input" />
+                                <InputCheckbox id="newUserIsAdmin" @bind-Value="newUser.IsAdmin" class="form-checkbox" />
                                 <label for="newUserIsAdmin">Grant administrator access</label>
                             </div>
 
@@ -116,7 +116,7 @@
 
             <div class="min-w-0 xl:col-span-2">
                 <div class="card shadow-xs">
-                    <div class="card-header bg-light">
+                    <div class="card-header">
                         <h5 class="card-title mb-0">Existing Users</h5>
                     </div>
                     <div class="card-body">
@@ -195,11 +195,11 @@
                                                             <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                                                                 <div class="min-w-0">
                                                                     <label class="form-label" for="editEmail">Email</label>
-                                                                    <InputText id="editEmail" @bind-Value="editUser.Email" class="form-control" />
+                                                                    <InputText id="editEmail" @bind-Value="editUser.Email" class="form-input" />
                                                                 </div>
                                                                 <div class="min-w-0">
                                                                     <label class="form-label" for="editDisplayName">Display Name</label>
-                                                                    <InputText id="editDisplayName" @bind-Value="editUser.DisplayName" class="form-control" />
+                                                                    <InputText id="editDisplayName" @bind-Value="editUser.DisplayName" class="form-input" />
                                                                 </div>
                                                                 <div class="min-w-0">
                                                                     <label class="form-label" for="editCulture">Culture</label>
@@ -221,7 +221,7 @@
                                                                 </div>
                                                                 <div class="md:col-span-2 lg:col-span-1">
                                                                     <div class="flex items-center gap-2 mt-2 lg:mt-6">
-                                                                        <InputCheckbox id="editIsAdmin" @bind-Value="editUser.IsAdmin" class="form-check-input" />
+                                                                        <InputCheckbox id="editIsAdmin" @bind-Value="editUser.IsAdmin" class="form-checkbox" />
                                                                         <label for="editIsAdmin">Administrator</label>
                                                                     </div>
                                                                 </div>
@@ -337,13 +337,13 @@
 
                                                     <div class="mb-3">
                                                         <label class="form-label" for="editEmailMobile">Email</label>
-                                                        <InputText id="editEmailMobile" @bind-Value="editUser.Email" class="form-control" readonly />
+                                                        <InputText id="editEmailMobile" @bind-Value="editUser.Email" class="form-input read-only:cursor-not-allowed read-only:border-gray-200 read-only:bg-gray-100 read-only:text-gray-500" readonly />
                                                         <div class="form-hint">Email cannot be changed.</div>
                                                     </div>
 
                                                     <div class="mb-3">
                                                         <label class="form-label" for="editDisplayNameMobile">Display Name</label>
-                                                        <InputText id="editDisplayNameMobile" @bind-Value="editUser.DisplayName" class="form-control" placeholder="Enter display name" />
+                                                        <InputText id="editDisplayNameMobile" @bind-Value="editUser.DisplayName" class="form-input" placeholder="Enter display name" />
                                                         <ValidationMessage For="@(() => editUser.DisplayName)" />
                                                     </div>
 
@@ -369,7 +369,7 @@
 
                                                     <div class="mb-3">
                                                         <div class="flex items-center gap-2">
-                                                            <InputCheckbox @bind-Value="editUser.IsAdmin" class="form-check-input" id="editAdminMobile" />
+                                                            <InputCheckbox @bind-Value="editUser.IsAdmin" class="form-checkbox" id="editAdminMobile" />
                                                             <label for="editAdminMobile">Administrator</label>
                                                         </div>
                                                         <div class="form-hint">Administrators can manage users and have full access.</div>

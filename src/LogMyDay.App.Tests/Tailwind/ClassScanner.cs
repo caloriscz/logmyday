@@ -113,6 +113,18 @@ public static class ClassScanner
             .ToList();
     }
 
+    /// <summary>Every class attribute in the apps' .razor files that uses one of <paramref name="names"/>,
+    /// as "file: class".</summary>
+    public static List<string> FindUsesOf(IReadOnlySet<string> names)
+    {
+        return AllUses(null)
+            .SelectMany(f => f.Uses)
+            .Where(u => u.Problem == ClassProblem.NoRule && names.Contains(u.Token))
+            .Select(u => $"{u.File}: \"{u.Token}\"")
+            .Distinct()
+            .ToList();
+    }
+
     private static IEnumerable<(string Project, string File, List<ClassFinding> Uses)> AllUses(TailwindVocabulary? vocabulary)
     {
         foreach (var project in new[] { "LogMyDay.App", "LogMyDay.App.Mobile", "LogMyDay.UI" })
