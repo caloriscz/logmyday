@@ -13,6 +13,7 @@
 @inject IRecordApi RecordApi
 @inject ILogger<Todos> Logger
 @inject ReminderNotificationScheduler ReminderScheduler
+@inject TodoNotificationScheduler TodoScheduler
 
 <div class="min-h-screen bg-gray-50 dark:bg-gray-900 pb-20">
     <TopBar Title="Todos" ShowReload="true" OnReload="LoadDataAsync" />
@@ -567,6 +568,14 @@
                         }
                     </div>
                     <div>
+                        <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300" for="todo-notify-at">Remind me at</label>
+                        <input id="todo-notify-at" type="time"
+                               class="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                               value="@(_itemForm.NotifyAt?.ToString("HH:mm") ?? "")"
+                               @onchange="e => _itemForm.NotifyAt = TimeOnly.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var time) ? time : null" />
+                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The phone rings at this time on each day the to-do is open.</p>
+                    </div>
+                    <div>
                         <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Recurrence</label>
                         <InputSelect @bind-Value="_itemForm.RecurrenceType" class="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-3 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-primary-500">
                             <option value="@RecurrenceType.None">None (one-time)</option>
@@ -910,8 +919,9 @@
             _itemErrorPerList.Clear();
             EnsureValidSelection();
 
-            // Basic items no longer get native alarms post-Phase-3 (only Reminders do).
-            // The mobile /reminders page is responsible for scheduling + ghost-sweep.
+            // To-dos with a "Remind me at" time ring through their own alarms (reminders are armed
+            // by the /reminders page). Every load re-arms them and drops those that no longer ring.
+            TodoScheduler.ScheduleAll(_lists, "page-load");
         }
         catch (ApiException ex)
         {

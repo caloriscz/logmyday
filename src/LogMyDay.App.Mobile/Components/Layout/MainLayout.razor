@@ -403,6 +403,12 @@ else
 
     private static string BuildNotificationTargetUri(NotificationPayload payload)
     {
+        // A to-do's "Remind me at" opens the to-do lists; the rest are reminders.
+        if (payload.TodoId.HasValue)
+        {
+            return "/todos?source=notification";
+        }
+
         var parameters = new List<string> { "source=notification" };
 
         if (payload.TagId.HasValue)

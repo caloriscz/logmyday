@@ -2,6 +2,7 @@ using Android.App;
 using Android.Content;
 using LogMyDay.App.Mobile.Services;
 using LogMyDay.App.Mobile.Services.Diagnostics;
+using LogMyDay.Shared.DTOs;
 using LogMyDay.Shared.Interfaces;
 
 namespace LogMyDay.App.Mobile.Platforms.Android;
@@ -32,6 +33,17 @@ public class AlarmHandler : BroadcastReceiver
 
         NotificationManagerService manager = NotificationManagerService.Instance ?? new NotificationManagerService();
         var payload = NotificationManagerService.BuildPayloadFromIntent(intent);
+
+        // A to-do's "Remind me at": check the to-do, show it if still open, and arm its next ring.
+        if (payload?.TodoId is int todoId)
+        {
+            var fired = TodoNotificationScheduler.TakeFired(todoId);
+            DiagnosticStore.Instance?.Record("reminder-diag", $"event=fired kind=todo itemId={todoId} surface=mobile firedAt={DateTime.UtcNow:o}");
+            var todoResult = GoAsync();
+            _ = VerifyTodoAndShowAsync(manager, title, message, payload, todoId, fired, todoResult);
+
+            return;
+        }
 
         // Non-reminder notifications have no server-side completion state — show immediately.
         if (payload?.TodoItemId is not int todoItemId)
@@ -174,6 +186,135 @@ public class AlarmHandler : BroadcastReceiver
                 if (!rearmedLater)
                 {
                     ReminderNotificationScheduler.Instance?.CancelItem(todoItemId);
+                }
+            }
+        }
+        finally
+        {
+            pendingResult?.Finish();
+        }
+    }
+
+    /// <summary>
+    /// Shows a to-do's notification when the to-do is still open today, and arms its next ring from
+    /// what the server says (none for a one-time to-do that is done, or one that is gone). Fail-open
+    /// like the reminders: when the check fails, the notification shows and the next ring is armed a
+    /// day after this one.
+    /// </summary>
+    private static async Task VerifyTodoAndShowAsync(
+        NotificationManagerService manager,
+        string title,
+        string message,
+        NotificationPayload payload,
+        int todoId,
+        ArmedAlarm? fired,
+        BroadcastReceiver.PendingResult? pendingResult)
+    {
+        var show = true;
+        string? suppressReason = null;
+        string? failReason = null;
+        TodoItemResponse? item = null;
+        var checkedOnServer = false;
+        var services = Microsoft.Maui.IPlatformApplication.Current?.Services;
+
+        try
+        {
+            var provider = services?.GetService(typeof(IApiClientProvider)) as IApiClientProvider;
+            if (provider == null)
+            {
+                failReason = "no-services";
+            }
+            else
+            {
+                var restored = false;
+                if (services?.GetService(typeof(IApiContext)) is IApiContext ctx)
+                {
+                    restored = await StoredSession.TryRestore(ctx).ConfigureAwait(false);
+                }
+
+                ITodoApi? api = null;
+                try
+                {
+                    api = provider.Todo;
+                }
+                catch (Exception)
+                {
+                    failReason = restored ? "not-configured" : "no-stored-session";
+                }
+
+                if (api != null)
+                {
+                    using var cts = new CancellationTokenSource(CheckTimeout);
+                    var today = DateTime.Now.ToString("yyyy-MM-dd");
+                    var lists = await api.GetTodoLists(today).WaitAsync(cts.Token).ConfigureAwait(false);
+                    item = lists?.SelectMany(l => l.Items).FirstOrDefault(i => i.Id == todoId);
+                    checkedOnServer = true;
+
+                    if (item == null || item.NotifyAt == null)
+                    {
+                        show = false;
+                        suppressReason = item == null ? "absent" : "no-time";
+                    }
+                    else if (item.IsDone || item.IsSkipped)
+                    {
+                        show = false;
+                        suppressReason = item.IsDone ? "done" : "skipped";
+                    }
+                    else if (item.StartDate is { } start && start.Date > DateTime.Today)
+                    {
+                        show = false;
+                        suppressReason = "not-started";
+                    }
+                    else
+                    {
+                        title = TodoNotificationScheduler.NotificationTitle(item.Title);
+                        message = item.Notes ?? string.Empty;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            failReason = ex.GetType().Name;
+            show = true;
+        }
+
+        try
+        {
+            if (show)
+            {
+                if (failReason != null)
+                {
+                    DiagnosticStore.Instance?.Record("reminder-diag",
+                        $"event=fire-check-failed kind=todo itemId={todoId} reason={failReason} surface=mobile");
+                }
+
+                manager.Show(title, message, payload);
+            }
+            else
+            {
+                DiagnosticStore.Instance?.Record("reminder-diag",
+                    $"event=fire-suppressed kind=todo itemId={todoId} reason={suppressReason} surface=mobile");
+            }
+
+            var scheduler = TodoNotificationScheduler.Instance
+                ?? services?.GetService(typeof(TodoNotificationScheduler)) as TodoNotificationScheduler;
+            if (scheduler != null)
+            {
+                if (checkedOnServer)
+                {
+                    if (item != null)
+                    {
+                        scheduler.ScheduleNext(item);
+                    }
+                    else
+                    {
+                        scheduler.Cancel(todoId, "absent");
+                    }
+                }
+                else if (fired != null)
+                {
+                    scheduler.Arm(todoId, fired.Title, fired.Notes, fired.FireAtUtc.AddDays(1));
                 }
             }
         }
