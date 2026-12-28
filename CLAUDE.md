@@ -2,9 +2,8 @@
 
 Production application repository for LogMyDay.
 
-Read `../CLAUDE.md` first for workspace-wide agent instructions, hard rules, Taskino MCP workflow,
+Read `../CLAUDE.md` first for workspace-wide agent instructions, hard rules, task rules,
 security constraints, and build/run governance.
 
-Do not modify production code unless an existing Taskino task in the `LogMyDay` project authorizes
-the change. Start the task with `status: "in_progress"`, log progress with Taskino notes, and do not
-mark it done without explicit user confirmation.
+Do not modify production code unless a Taskino task of the workspace's project authorizes the
+change (section 3 of `../CLAUDE.md`). Taskino's own rules are in `../.claude/rules/taskino.md`.
